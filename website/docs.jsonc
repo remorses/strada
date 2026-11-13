@@ -230,6 +230,7 @@
     "/consent",
     "/mcp",
     "/wip",
+    "/dash",
     "/dash/*",
     "/api/*"
   ]
