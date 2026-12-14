@@ -95,7 +95,7 @@ Project ids that start with `local-` keep telemetry on this machine. `strada dev
 
 ```bash
 strada dev                                  # starts the background server, or prints it if running
-strada projects create my-app --local       # local-my-app, becomes the folder default
+strada projects create my-app --local       # local-my-app, folder default if the folder has none
 strada issues list                          # same commands as cloud projects
 ```
 

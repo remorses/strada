@@ -159,6 +159,12 @@ if profiling {
 The resource attribute `process.pid` tells parent and child spans apart. The gap between a
 parent span and the child's root span is process start and IPC cost.
 
+> [!IMPORTANT]
+> `otlp_json` reads `TRACEPARENT` in every process, also the top one. If your shell or CI
+> exports it, the root span gets a parent that is not in the project, and SQL with
+> `ParentSpanId = ''` or `traces stats --root compile` finds nothing. Run with
+> `env -u TRACEPARENT mytool --profile`, or remove it before `init_profiling()` in the parent.
+
 ## 5. Read the profile
 
 **One run as a tree:**
@@ -246,12 +252,14 @@ LIMIT 20
 ```
 
 ```
-PHASE    WALL_MS  BUSY_MS  PARALLELISM  THREADS
-compile  925.4    925.3    1            1
-check    526.3    526.3    1            1
-solve    428.4    1059.6   2.47         3
-load     280.3    280.2    1            1
-encode   97.9     97.5     1            1
+PHASE       WALL_MS  BUSY_MS  PARALLELISM  THREADS
+compile     914.7    914.6    1            1
+check       526.4    526.3    1            1
+solve       425.9    1115.7   2.62         3
+solver.run  402.6    402.5    1            1        <- one row per child process (startup + search)
+load        272.5    272.3    1            1
+encode      100.4    100.1    1            1
+...
 ```
 
 ### Runs over time

@@ -8,8 +8,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "dev:localhost": "tsx scripts/dev-localhost.ts",
-    "deploy": "wrangler deploy --env preview",
-    "deploy:prod": "wrangler deploy",
+    "deploy": "pnpm --filter @strada.sh/ingest... run build && wrangler deploy --env preview",
+    "deploy:prod": "pnpm --filter @strada.sh/ingest... run build && wrangler deploy",
     "test": "vitest run",
     "test:integration": "vitest run src/collector-integration.test.ts",
     "typecheck": "tsc",

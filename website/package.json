@@ -26,8 +26,8 @@
     "db:migrate:prod": "echo \"D1 pre-migration timestamp: $(date +%s)\" && wrangler d1 migrations apply DB --remote",
     "db:migrate:preview": "echo \"D1 pre-migration timestamp: $(date +%s)\" && wrangler d1 migrations apply DB --remote --env preview",
     "secrets": "sigillo run -c preview --mount .env.preview --mount-format env -- wrangler secret bulk --env preview .env.preview && sigillo run -c prod --mount .env.prod --mount-format env -- wrangler secret bulk --env=\"\" .env.prod",
-    "deploy": "pnpm db:migrate:preview && CLOUDFLARE_ENV=preview sigillo run -c preview -- vite build && wrangler deploy --env preview",
-    "deploy:prod": "pnpm db:migrate:prod && sigillo run -c prod -- vite build && wrangler deploy"
+    "deploy": "pnpm --filter @strada.sh/ingest... run build && pnpm db:migrate:preview && CLOUDFLARE_ENV=preview sigillo run -c preview -- vite build && wrangler deploy --env preview",
+    "deploy:prod": "pnpm --filter @strada.sh/ingest... run build && pnpm db:migrate:prod && sigillo run -c prod -- vite build && wrangler deploy"
   },
   "dependencies": {
     "@base-ui/react": "^1.4.1",

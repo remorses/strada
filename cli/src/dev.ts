@@ -45,9 +45,11 @@ const LOG_MAX_BYTES = 10 * 1024 * 1024;
 function createFileLogger(): (message: string) => void {
   fs.mkdirSync(localDir(), { recursive: true });
   const file = localPaths.log();
-  // Keep the log small: start over when it grows past LOG_MAX_BYTES.
-  if (fs.existsSync(file) && fs.statSync(file).size > LOG_MAX_BYTES) fs.rmSync(file);
-  return (message) => fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+  return (message) => {
+    // Keep the log small: start over when it grows past LOG_MAX_BYTES.
+    if ((fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > LOG_MAX_BYTES) fs.rmSync(file, { force: true });
+    fs.appendFileSync(file, `${new Date().toISOString()} ${message}\n`);
+  };
 }
 
 async function waitUntilStopped(): Promise<boolean> {
@@ -179,8 +181,14 @@ devCli
       return;
     }
     try {
-      if (health.status === "running" && !(await stopLocalServer(() => ctx.daemon.stop()))) {
-        throw new UserError(`The old local server (pid ${health.pid}) did not stop. Kill it with \`kill ${health.pid}\` and run \`strada dev\` again.`);
+      // Another `strada dev` may have finished between the health check and the lock.
+      const current = await checkLocalServer();
+      if (current.status === "running" && !options.force) {
+        printServerInfo({ output: ctx.console, cwd: ctx.process.cwd, pid: current.pid, alreadyRunning: true });
+        return;
+      }
+      if (current.status === "running" && !(await stopLocalServer(() => ctx.daemon.stop()))) {
+        throw new UserError(`The old local server (pid ${current.pid}) did not stop. Kill it with \`kill ${current.pid}\` and run \`strada dev\` again.`);
       }
       if (!isChdbInstalled()) {
         const title = "Downloading chDB, the embedded ClickHouse (once, about 120 MB)";

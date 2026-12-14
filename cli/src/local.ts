@@ -18,6 +18,7 @@ import path from "node:path";
 import { createSpiceflowFetch } from "spiceflow/client";
 import { LOCAL_SERVER_ORIGIN, LOCAL_SERVER_PORT } from "@strada.sh/ingest";
 import type { LocalApp } from "./local-server.ts";
+import { inProcessMcp } from "./mcp-request.ts";
 
 export { LOCAL_SERVER_ORIGIN, LOCAL_SERVER_PORT };
 
@@ -272,9 +273,21 @@ export function acquireStartLock(): boolean {
     return true;
   } catch {
     const age = Date.now() - (fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-    if (age < START_LOCK_STALE_MS) return false;
+    // Ctrl+C skips `finally`, so a lock whose process is gone is stale right away.
+    if (age < START_LOCK_STALE_MS && isProcessAlive(Number(fs.readFileSync(file, "utf-8")))) return false;
     fs.rmSync(file, { force: true });
     return acquireStartLock();
+  }
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but belongs to another user.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -284,6 +297,9 @@ export function releaseStartLock(): void {
 
 /** Typed client for the local server, same paths as the strada.sh API where they overlap. */
 export async function getLocalApiClient() {
+  if (inProcessMcp.getStore()) {
+    throw new Error("Local projects (local-*) live on your machine. Use the local `strada mcp` (stdio), not the strada.sh MCP server.");
+  }
   const state = await ensureLocalServer();
   const safeFetch = createSpiceflowFetch<LocalApp>(LOCAL_SERVER_ORIGIN, {
     headers: { Authorization: `Bearer ${state.token}` },

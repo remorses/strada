@@ -137,6 +137,20 @@ function requireLocalToken(request: Request, token: string): void {
   }
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Browser apps on a local dev server may send telemetry, other web pages may not:
+ * ingest reads JSON with any content type (no CORS preflight) and creates projects.
+ */
+function requireLoopbackOrigin(request: Request): void {
+  const origin = request.headers.get("origin");
+  if (!origin) return;
+  const hostname = URL.canParse(origin) ? new URL(origin).hostname : "";
+  if (LOOPBACK_HOSTS.has(hostname)) return;
+  throw json({ message: "The local server only accepts browser telemetry from localhost pages." }, { status: 403 });
+}
+
 function requireValidProjectId(projectId: string): void {
   if (isValidLocalProjectId(projectId)) return;
   throw json(
@@ -179,6 +193,7 @@ export function createLocalServerApp({
     only?: keyof ExportBatchServiceRequest;
   }): Promise<Record<string, never>> {
     requireValidProjectId(projectId);
+    requireLoopbackOrigin(request);
     const writes = buildTableWrites({
       payload: await readOtlpJson<ExportBatchServiceRequest>(request),
       projectId,
@@ -252,6 +267,8 @@ export function createLocalServerApp({
         try {
           const text = await store.query({ projectId: params.projectId, sql: normalized, format: format ?? "JSON" });
           if (format) return { raw: text, contentType: "text/plain" };
+          // Statements without a result set (CREATE, INSERT, several statements) print nothing.
+          if (!text.trim()) return { data: [], meta: [], rows: 0, statistics: { elapsed: 0, rows_read: 0, bytes_read: 0 } };
           return JSON.parse(text) as {
             data: Array<Record<string, unknown>>;
             meta: Array<{ name: string; type: string }>;

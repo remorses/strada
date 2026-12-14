@@ -13,7 +13,7 @@ work unchanged.
 
 ```bash
 strada dev                                   # once per machine, returns at once
-strada projects create my-app --local        # local-my-app, default project of this folder
+strada projects create my-app --local        # local-my-app, folder default if the folder has none
 
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:7872/local-my-app cargo run   # Rust, any OTLP JSON source
 

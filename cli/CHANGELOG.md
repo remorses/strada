@@ -6,7 +6,7 @@
 
    ```bash
    strada dev                               # background server on http://127.0.0.1:7872, once per machine
-   strada projects create my-app --local    # creates local-my-app, default project for this folder
+   strada projects create my-app --local    # creates local-my-app, folder default if the folder has none
    strada issues list                       # issues, logs, traces, query, analytics all work
    strada query "SELECT SpanName, count() AS c FROM otel_traces GROUP BY 1 ORDER BY c DESC LIMIT 10"
    ```
