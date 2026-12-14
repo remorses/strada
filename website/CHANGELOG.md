@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+1. **`local-` slugs are reserved** — creating a project with a slug that starts with `local-` fails with a hint to use `strada projects create <slug> --local`, because the CLI routes `-p local-*` to the local server.
+2. **CLI docs for `strada dev`, `strada dev stop`, `strada dev logs` and `strada traces stats`.**
+
 ## 0.4.0
 
 1. **Health check fixes and status API** — alerts fire on the configured consecutive failure count instead of one run late, checks use the cron tick time so queued runs are not skipped, and workflow logs reach Strada. `GET /api/v0/orgs/:orgId/checks` returns each check's latest result, 24h uptime, and alert state. New `GET /api/v0/orgs/:orgId/checks/:checkId/results` returns recent runs. Docs list the check states.

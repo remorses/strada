@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.10.0
+
+1. **Local projects with `strada dev`** — keep telemetry on your machine and query it with the same commands and SQL as strada.sh. No login needed:
+
+   ```bash
+   strada dev                               # background server on http://127.0.0.1:7872, once per machine
+   strada projects create my-app --local    # creates local-my-app, default project for this folder
+   strada issues list                       # issues, logs, traces, query, analytics all work
+   strada query "SELECT SpanName, count() AS c FROM otel_traces GROUP BY 1 ORDER BY c DESC LIMIT 10"
+   ```
+
+   Apps send OTLP JSON to `http://127.0.0.1:7872/<project-id>`: the JS SDK with `projectId: 'local-my-app'`, any other OTel SDK with `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:7872/local-my-app` and `OTEL_EXPORTER_OTLP_PROTOCOL=http/json`. Rust programs can vendor one file, see [example-rust](https://github.com/remorses/strada/tree/main/example-rust).
+
+   Data is stored in chDB (ClickHouse as a library), downloaded once on the first `strada dev` (about 120 MB). Each local project is its own database with the same tables as strada.sh, kept until `strada projects delete local-my-app`.
+
+2. **`strada dev` manages itself** — it runs in the background and returns at once. Running it again prints the running server; `--force` restarts it; `strada dev stop` stops it; `strada dev logs` prints every ingest with row counts. Any command that needs the server starts it.
+
+3. **`strada traces stats`** — count, errors, p50, p95, max and total duration per span name, sorted by total time:
+
+   ```bash
+   strada traces stats -s api --root 'POST /checkout' --since 3h
+   ```
+
+   `--root <name>` on `traces list` and `traces stats` keeps only traces whose root span has that name.
+
+4. **`strada traces list` prints the full trace id** — it was cut to 16 characters, so pasting it into `strada traces view` found nothing.
+
+5. **Times are read as UTC** — fresh traces no longer show as "2h ago" outside UTC.
+
 ## 0.9.0
 
 1. **Health check status in the CLI** — `strada checks list` shows each check's state (`pending`, `up`, `down`, `alerting`, `disabled`), last run, status code, latency, and 24h uptime. The new `strada checks view <id>` prints recent runs and the response body of the last failure:

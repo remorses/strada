@@ -32,7 +32,8 @@
   "files": [
     "src",
     "dist",
-    "clickhouse.sql"
+    "clickhouse.sql",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "rm -rf dist *.tsbuildinfo && tsc",

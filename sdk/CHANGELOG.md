@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.0
+
+1. **Local projects** — a `projectId` that starts with `local-` sends telemetry to `strada dev` on your machine instead of strada.sh. No endpoint and no token needed, and export stays on in dev mode (`import.meta.hot`), because the data never leaves the machine:
+
+   ```ts
+   import { initStrada } from "@strada.sh/sdk"
+
+   initStrada({ projectId: "local-my-app", service: "api" })
+   // sends to http://127.0.0.1:7872/local-my-app/v1/batch
+   ```
+
+   Start the server with `strada dev` and query with the same commands as cloud projects, e.g. `strada issues list -p local-my-app`.
+
 ## 0.11.0
 
 1. **`userId` option for `track()` and `captureException()`** — set `user.id` on an event or error without wrapping the call in a baggage context:
