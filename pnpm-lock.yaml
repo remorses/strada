@@ -1,3 +1,180 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.29.0
+        version: 12.29.0
+
+packages:
+
+  '@pnpm/exe.android-arm64@12.29.0':
+    resolution: {integrity: sha512-ZmPIJSxTwkYLwBTkxkv41jKaNUFL9+0u1rTSrYs+PJo+WJGYQ58LJhMZhaqFWmItcf+yczBevOAVb/FfNPe2Yw==}
+    cpu: [arm64]
+    os: [android]
+
+  '@pnpm/exe.android-x64@12.29.0':
+    resolution: {integrity: sha512-GmerSw4ZcDDwWLBovWyx9G/BW+NqMTa1a0c5shkbga/8ONTlL0zdR0cDeFoP24u2TFq8KehAEmYdyAf8W+BZNA==}
+    cpu: [x64]
+    os: [android]
+
+  '@pnpm/exe.darwin-arm64@12.29.0':
+    resolution: {integrity: sha512-TORKHG9GItCv7/14kQ6zZXSn/bygexOmhQGQnGHNVMjOZnIGO//3tgyXFJGYUhsVCst9F3JllzvWfFikxpE9HA==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@pnpm/exe.darwin-x64@12.29.0':
+    resolution: {integrity: sha512-/zm+wzVr5L3KUXobSRf7o2XKKxwF4wuD+b0XiuvvU2vRvRi8QsBgDr1YBkZekaHzl879Rnmqa1KJOxcriby0eA==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@pnpm/exe.freebsd-x64@12.29.0':
+    resolution: {integrity: sha512-XhKuxemgNKnVofGv/p0CLD16h6pCxwYmueBYEU4perAa7aGLlMlXb8LiuXozH1rDEg0TdHu1hUSGH38sX/NHsQ==}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@pnpm/exe.linux-arm64-musl@12.29.0':
+    resolution: {integrity: sha512-QLxTQdIv48YhEDVpqjjWPO1DHOalo0mHKf64yxwFpItf0M1oJS9+DdGj2OKB6g65ZIB9RAsImV4rOl66Zm/VqQ==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@pnpm/exe.linux-arm64@12.29.0':
+    resolution: {integrity: sha512-tejnXtwjwGTI/vmQU5oX5ixkL0EWtLh0Hdi2o+ULaMNxMHMX4nYmV6WXOI4btYxHpC1bz3vx9XhVl4urDg5I3g==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-loong64@12.29.0':
+    resolution: {integrity: sha512-Ygo4BKonDop7DmVHOsR6WAdMQbZRGAGbfKByn1GCdpH6F34rDUnsWgife3T4llhy4eNcDMp7KDgkhs3qve+rfw==}
+    cpu: [loong64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-ppc64@12.29.0':
+    resolution: {integrity: sha512-wVfbR0Tydxj2Fpa/Cc3jQl0slz3FnPhjzuQ36qLgG1fgNLw5T4kfGjjJenXjZuJMXSKDyJM62TlFQ6aBMtoQ9g==}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-riscv64@12.29.0':
+    resolution: {integrity: sha512-NSR1TLEBufeEyMay1wJFJHcYEcUUxsmN9rtItggiXRKRf2bVI5OxEL7K+QG2PCY7vPc5Nie6Rg6AsHlw9wExnQ==}
+    cpu: [riscv64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-s390x@12.29.0':
+    resolution: {integrity: sha512-w6q9l2BTxBw1GlhYFHES8bxD8PvAFMb9EUH9ZlTkl39jowuKsOhW1buvLCGbj1U8V1mpHQ3hARG10OnxIu4n6g==}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.linux-x64-musl@12.29.0':
+    resolution: {integrity: sha512-zUBAx9QItglXuR1ds6BYCNi/K+jYzIshfOUZca8wrbarVv9l6dsck7YDTV5Lu/I5slG5+N83wo7txij9azzdnQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@pnpm/exe.linux-x64@12.29.0':
+    resolution: {integrity: sha512-mDruKCmsGUqjfdPn8UuE8f/AyzOnM4jOOcV+biMlUwTZ2JnmZJ2z0Jn0aszNxaMiBR7np8qKvUq+hp+zHYbTQQ==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@pnpm/exe.netbsd-x64@12.29.0':
+    resolution: {integrity: sha512-kDApgDB2yTTGVbF8JvjdKA+hBSMLrJHImYhRoHoIgvGJw5AZ5SyVImXV3ulZxncYnUTF6390UfO5DG9Yp7seCg==}
+    cpu: [x64]
+    os: [netbsd]
+
+  '@pnpm/exe.win32-arm64@12.29.0':
+    resolution: {integrity: sha512-R5Hdr1GMPRQX6gkpYEjkkLZWCJobRKu0hfmQ+F3Fk9wlc3WXBRXYlr9w7eE7/QCAIUOIyO/UW9p8hhlzYOXiHg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@pnpm/exe.win32-x64@12.29.0':
+    resolution: {integrity: sha512-5tZodpAuQ2IDOP3sCDBJwjeq9C0y0vycMOoAUdQzX1urqIcusSRaDy4rwooBLyXZPDbN/0z71kqLTgLfJ9k0MQ==}
+    cpu: [x64]
+    os: [win32]
+
+  pnpm@12.29.0:
+    resolution: {integrity: sha512-3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ==}
+    engines: {node: '>=18'}
+    hasBin: true
+
+snapshots:
+
+  '@pnpm/exe.android-arm64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.android-x64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.darwin-arm64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.darwin-x64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.freebsd-x64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-arm64-musl@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-arm64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-loong64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-ppc64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-riscv64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-s390x@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-x64-musl@12.29.0':
+    optional: true
+
+  '@pnpm/exe.linux-x64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.netbsd-x64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.win32-arm64@12.29.0':
+    optional: true
+
+  '@pnpm/exe.win32-x64@12.29.0':
+    optional: true
+
+  pnpm@12.29.0:
+    optionalDependencies:
+      '@pnpm/exe.android-arm64': 12.29.0
+      '@pnpm/exe.android-x64': 12.29.0
+      '@pnpm/exe.darwin-arm64': 12.29.0
+      '@pnpm/exe.darwin-x64': 12.29.0
+      '@pnpm/exe.freebsd-x64': 12.29.0
+      '@pnpm/exe.linux-arm64': 12.29.0
+      '@pnpm/exe.linux-arm64-musl': 12.29.0
+      '@pnpm/exe.linux-loong64': 12.29.0
+      '@pnpm/exe.linux-ppc64': 12.29.0
+      '@pnpm/exe.linux-riscv64': 12.29.0
+      '@pnpm/exe.linux-s390x': 12.29.0
+      '@pnpm/exe.linux-x64': 12.29.0
+      '@pnpm/exe.linux-x64-musl': 12.29.0
+      '@pnpm/exe.netbsd-x64': 12.29.0
+      '@pnpm/exe.win32-arm64': 12.29.0
+      '@pnpm/exe.win32-x64': 12.29.0
+
+---
 lockfileVersion: '9.0'
 
 settings:
@@ -49,7 +226,10 @@ importers:
         version: 1.7.0
       '@goke/mcp':
         specifier: ^0.1.2
-        version: 0.1.2(goke@6.17.0)(zod@4.6.7)
+        version: 0.1.2(goke@6.20.0)(zod@4.6.7)
+      '@strada.sh/ingest':
+        specifier: workspace:^
+        version: link:../ingest
       '@termcast/utils':
         specifier: ^2.2.8
         version: 2.2.8(react@19.3.1)(termcast@1.8.0(@opentui/core@0.2.14(typescript@6.0.3)(web-tree-sitter@0.25.10))(@opentui/react@0.2.14(react-devtools-core@7.0.1)(react@19.3.1)(typescript@6.0.3)(web-tree-sitter@0.25.10)(ws@8.21.0))(@types/react@19.3.0)(immer@11.1.6)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
@@ -60,8 +240,8 @@ importers:
         specifier: ^0.14.1
         version: 0.14.1
       goke:
-        specifier: ^6.17.0
-        version: 6.17.0
+        specifier: ^6.20.0
+        version: 6.20.0
       react:
         specifier: ^19.3.1
         version: 19.3.1
@@ -205,6 +385,22 @@ importers:
         specifier: latest
         version: 4.142.0(@types/node@25.9.6)
 
+  ingest:
+    dependencies:
+      '@strada.sh/sdk':
+        specifier: workspace:^
+        version: link:../sdk
+    devDependencies:
+      '@types/node':
+        specifier: ^25.5.0
+        version: 25.9.9
+      typescript:
+        specifier: ^6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.6(@opentelemetry/api@1.9.1)(@types/node@25.9.9)(vite@8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+
   metrics-ui:
     dependencies:
       '@base-ui/react':
@@ -274,6 +470,9 @@ importers:
 
   otel-collector:
     dependencies:
+      '@strada.sh/ingest':
+        specifier: workspace:^
+        version: link:../ingest
       '@strada.sh/sdk':
         specifier: workspace:^
         version: link:../sdk
@@ -416,7 +615,7 @@ importers:
         version: 1.7.5(@better-auth/core@1.7.5(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(@opentelemetry/api@1.9.1)(better-call@1.4.0(zod@4.6.7))(jose@6.2.11)(kysely@0.29.2)(nanostores@1.3.0))(@better-auth/utils@0.4.2)(@better-fetch/fetch@1.3.2)(better-auth@1.7.5(@opentelemetry/api@1.9.1)(drizzle-kit@1.0.0-beta.21)(drizzle-orm@1.0.0-beta.21(@opentelemetry/api@1.9.1)(@types/mssql@9.1.11)(@types/pg@8.15.6)(better-sqlite3@12.10.0)(mssql@11.0.1)(mysql2@3.24.4(@types/node@25.9.6))(zod@4.6.7))(mongodb@7.6.0)(mysql2@3.24.4(@types/node@25.9.6))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@4.1.6(@opentelemetry/api@1.9.1)(@types/node@25.9.6)(vite@8.3.1(@types/node@25.9.6)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))))(better-call@1.4.0(zod@4.6.7))
       '@goke/mcp':
         specifier: ^0.1.2
-        version: 0.1.2(goke@6.17.0)(zod@4.6.7)
+        version: 0.1.2(goke@6.20.0)(zod@4.6.7)
       '@holocron.so/vite':
         specifier: ^0.39.2
         version: 0.39.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(effect@4.0.1)(hono@4.13.5)(immer@11.1.6)(react-server-dom-webpack@19.2.5(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(webpack@5.106.2(esbuild@0.28.1)))(use-sync-external-store@1.6.0(react@19.3.1))(vite@8.3.1(@types/node@25.9.6)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))(workerd@1.20260529.1)(wrangler@4.96.0)
@@ -472,8 +671,8 @@ importers:
         specifier: ^6.0.0
         version: 6.0.0
       goke:
-        specifier: ^6.17.0
-        version: 6.17.0
+        specifier: ^6.20.0
+        version: 6.20.0
       lucide-react:
         specifier: ^1.14.0
         version: 1.14.0(react@19.3.1)
@@ -4515,6 +4714,7 @@ packages:
   '@typespec/ts-http-runtime@0.3.10':
     resolution: {integrity: sha512-vddvvtZ7sejSlCv+OIkn2ztjB1O31Fc2JsxI/YK725r3elXXlF/J3o3lbXJFRhoeWRWK1tjdZ+GTi6Fdtrp+EA==}
     engines: {node: '>=22.0.0'}
+    deprecated: A newer version 0.3.11 has been published.
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
@@ -5789,8 +5989,8 @@ packages:
     resolution: {integrity: sha512-jhIXaOzy1sb8IyocaruWSn1TjmnBVs8Ayhcy83rmxNJ8q2uWKCAj3CnJY+KpGSXCueAPc0i05kVvVKtP1t9S3g==}
     engines: {node: '>=10'}
 
-  goke@6.17.0:
-    resolution: {integrity: sha512-mSyMJ0TaMgkuypy1NVJ4YvxM1XnZQ2RvfDyry6IcCIU0lfKm0/wdk+OhC1hkIMfvvRmSpONqxifGNCd0JuPl0w==}
+  goke@6.20.0:
+    resolution: {integrity: sha512-u3+42NcXhAaHWyqad2RuefEuUTJkeuOISowAdMlwo83X27BPjOuMyv6uMirmmWJzWqHrUXYCfppiED2KZWIAsg==}
     engines: {node: '>=18'}
 
   google-auth-library@10.9.1:
@@ -9103,10 +9303,10 @@ snapshots:
 
   '@fontsource-variable/jetbrains-mono@5.3.0': {}
 
-  '@goke/mcp@0.1.2(goke@6.17.0)(zod@4.6.7)':
+  '@goke/mcp@0.1.2(goke@6.20.0)(zod@4.6.7)':
     dependencies:
       '@modelcontextprotocol/sdk': 1.30.0(zod@4.6.7)
-      goke: 6.17.0
+      goke: 6.20.0
       js-yaml: 4.1.1
     transitivePeerDependencies:
       - '@cfworker/json-schema'
@@ -9120,7 +9320,7 @@ snapshots:
       '@opencode/cli': 2.1.2
       '@opencode/client': 2.1.2(effect@4.0.1)
       fflate: 0.8.3
-      goke: 6.17.0
+      goke: 6.20.0
       mdast-util-frontmatter: 2.0.1
       mdast-util-gfm: 3.1.0
       mdast-util-mdx: 3.0.0
@@ -11610,6 +11810,14 @@ snapshots:
     optionalDependencies:
       vite: 8.3.1(@types/node@25.9.6)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
 
+  '@vitest/mocker@4.1.6(vite@8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))':
+    dependencies:
+      '@vitest/spy': 4.1.6
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
+
   '@vitest/mocker@4.1.6(vite@8.3.1(@types/node@26.5.1)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.6
@@ -12823,7 +13031,7 @@ snapshots:
       merge2: 1.4.1
       slash: 3.0.0
 
-  goke@6.17.0: {}
+  goke@6.20.0: {}
 
   google-auth-library@10.9.1:
     dependencies:
@@ -14268,7 +14476,7 @@ snapshots:
       '@protobufjs/path': 1.1.2
       '@protobufjs/pool': 1.1.0
       '@protobufjs/utf8': 1.1.0
-      '@types/node': 25.9.6
+      '@types/node': 25.9.9
       long: 5.3.2
 
   proxy-addr@2.0.7:
@@ -15076,7 +15284,7 @@ snapshots:
       '@termcast/utils': 2.2.8(react@19.3.1)(termcast@1.8.0(@opentui/core@0.2.14(typescript@6.0.3)(web-tree-sitter@0.25.10))(@opentui/react@0.2.14(react-devtools-core@7.0.1)(react@19.3.1)(typescript@6.0.3)(web-tree-sitter@0.25.10)(ws@8.21.0))(@types/react@19.3.0)(immer@11.1.6)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
       change-case: 5.4.4
       colord: 2.9.3
-      goke: 6.17.0
+      goke: 6.20.0
       google-auth-library: 10.9.1
       jszip: 3.10.1
       marked: 17.0.6
@@ -15359,6 +15567,22 @@ snapshots:
       tsx: 4.21.0
       yaml: 2.9.1
 
+  vite@8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.28
+      rolldown: 1.2.11
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 25.9.9
+      esbuild: 0.28.1
+      fsevents: 2.3.3
+      jiti: 2.6.1
+      terser: 5.51.2
+      tsx: 4.21.0
+      yaml: 2.9.1
+
   vite@8.3.1(@types/node@26.5.1)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
@@ -15409,6 +15633,34 @@ snapshots:
       '@opentelemetry/api': 1.9.1
       '@types/node': 25.9.6
       '@vitest/browser-playwright': 4.1.5(playwright@1.59.1)(vite@8.3.1(@types/node@25.9.6)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))(vitest@4.1.6)
+    transitivePeerDependencies:
+      - msw
+
+  vitest@4.1.6(@opentelemetry/api@1.9.1)(@types/node@25.9.9)(vite@8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)):
+    dependencies:
+      '@vitest/expect': 4.1.6
+      '@vitest/mocker': 4.1.6(vite@8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1))
+      '@vitest/pretty-format': 4.1.6
+      '@vitest/runner': 4.1.6
+      '@vitest/snapshot': 4.1.6
+      '@vitest/spy': 4.1.6
+      '@vitest/utils': 4.1.6
+      es-module-lexer: 2.3.2
+      expect-type: 1.3.0
+      magic-string: 0.30.21
+      obug: 2.1.1
+      pathe: 2.0.3
+      picomatch: 4.0.7
+      std-env: 4.0.0
+      tinybench: 2.9.0
+      tinyexec: 1.3.1
+      tinyglobby: 0.2.17
+      tinyrainbow: 3.1.0
+      vite: 8.3.1(@types/node@25.9.9)(esbuild@0.28.1)(jiti@2.6.1)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.1)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@opentelemetry/api': 1.9.1
+      '@types/node': 25.9.9
     transitivePeerDependencies:
       - msw
 

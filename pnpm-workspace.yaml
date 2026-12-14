@@ -7,5 +7,4 @@ onlyBuiltDependencies:
   - sharp
   - workerd
 overrides:
-  termcast: file:../termcast/termcast
-  "@termcast/utils": file:../termcast/raycast-utils
+  spiceflow: 1.26.0-rsc.22

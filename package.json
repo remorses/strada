@@ -1,6 +1,7 @@
 {
   "name": "root",
   "private": true,
+  "packageManager": "pnpm@12.29.0",
   "license": "MIT",
   "author": "remorses <beats.by.morse@gmail.com>",
   "contributors": [
@@ -24,11 +25,6 @@
     },
     "@termcast/utils": {
       "injected": true
-    }
-  },
-  "pnpm": {
-    "overrides": {
-      "spiceflow": "1.26.0-rsc.22"
     }
   },
   "devDependencies": {
