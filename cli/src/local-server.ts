@@ -28,6 +28,9 @@ import {
 } from "@strada.sh/ingest";
 import type { ChdbModule, ChdbSession } from "./local.ts";
 
+/** Rows become queryable at most this long after the exporter gets its 200. */
+const BATCH_DELAY_MS = 100;
+
 const ISSUE_STATUSES = ["open", "resolved", "muted", "ignored"] as const;
 
 export type LocalStore = ReturnType<typeof createLocalStore>;
@@ -101,8 +104,36 @@ export function createLocalStore({
     });
   }
 
+  /** Insert now. Used for issue state, which the caller reads right after. */
   function insert({ projectId, table, ndjson }: { projectId: string; table: string; ndjson: string }) {
     return serialize(projectId, () => openProject(projectId).insert({ table, values: ndjson, format: "JSONEachRow" }));
+  }
+
+  // Telemetry is buffered and inserted per table every BATCH_DELAY_MS. One insert into
+  // otel_traces costs about 10 ms (two materialized views), so a CLI whose 168 child
+  // processes each export at exit waited on 168 serialized inserts (`stone check --profile`).
+  const pending = new Map<string, Map<string, string[]>>();
+  let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function enqueue({ projectId, table, ndjson }: { projectId: string; table: string; ndjson: string }): void {
+    openProject(projectId);
+    const tables = pending.get(projectId) ?? new Map<string, string[]>();
+    pending.set(projectId, tables);
+    tables.set(table, [...(tables.get(table) ?? []), ndjson]);
+    flushTimer ??= setTimeout(() => void flushPending(), BATCH_DELAY_MS);
+  }
+
+  async function flushPending(): Promise<void> {
+    flushTimer = undefined;
+    const batches = [...pending].flatMap(([projectId, tables]) =>
+      [...tables].map(([table, chunks]) => ({ projectId, table, ndjson: chunks.join("") })),
+    );
+    pending.clear();
+    const results = await Promise.allSettled(batches.map((batch) => insert(batch)));
+    results.forEach((result, i) => {
+      const batch = batches[i]!;
+      if (result.status === "rejected") log(`insert failed ${batch.projectId}.${batch.table}: ${String(result.reason)}`);
+    });
   }
 
   /** Any SQL, on its own short-lived session, so it cannot change the writer's state. */
@@ -120,7 +151,7 @@ export function createLocalStore({
     admin.close();
   }
 
-  return { listProjects, hasProject, openProject, dropProject, insert, query, close };
+  return { listProjects, hasProject, openProject, dropProject, insert, enqueue, query, close };
 }
 
 function requireLocalToken(request: Request, token: string): void {
@@ -202,9 +233,7 @@ export function createLocalServerApp({
       // Local senders are trusted: there is no anonymous browser traffic to rate limit.
       includeUsers: true,
     });
-    await Promise.all(
-      writes.map((write) => store.insert({ projectId, table: write.table, ndjson: remapNdjson(write.ndjson, write.signal) })),
-    );
+    for (const write of writes) store.enqueue({ projectId, table: write.table, ndjson: remapNdjson(write.ndjson, write.signal) });
     log(`ingest ${projectId} ${writes.map((write) => `${write.table}:${write.ndjson.split("\n").length - 1}`).join(" ")}`);
     return {};
   }

@@ -117,6 +117,7 @@ data as OTLP JSON, so the example is a vendorable file.
 - Schema upgrades: the server re-runs `CREATE ... IF NOT EXISTS` for every project it opens,
   so new tables appear. New columns in existing tables do not. Delete the project to reset.
 - Raw telemetry is kept until `strada projects delete local-my-app`. Analytics tables keep their own 90 days.
+- Telemetry is inserted in batches every 100 ms, so rows show up up to 100 ms after the exporter gets its response, and stopping the server can drop the last 100 ms.
 - No alerts, health checks, retention commands or assignees for local projects.
 - The TUI lists cloud projects only.
 - goke daemons stop after at most 24.8 days (Node timer limit); the next command restarts it.
