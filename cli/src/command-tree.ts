@@ -20,6 +20,10 @@ const MCP_EXCLUDED_COMMANDS = new Set([
   "database upgrade",
   "projects retention update",
   "mcp",
+  // goke daemons re-run the current argv, which is `strada mcp` inside MCP.
+  "dev",
+  "dev stop",
+  "dev logs",
 ]);
 
 export function isMcpCommand(name: string): boolean {

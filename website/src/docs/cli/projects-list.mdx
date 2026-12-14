@@ -10,11 +10,13 @@ prompt: |
 ---
 # projects list
 
-List all projects in the current organization.
+List local projects and the projects of the current organization.
 
 Shows project slugs and IDs. Use the slug with -p in other commands.
 Slugs often include an environment suffix (e.g. 'my-app-prod').
-This also refreshes the local project cache.
+Local projects (`local-*`) live on this machine and come from
+`strada dev`; they are listed only when its server is running.
+Without `strada login`, only local projects are listed.
 
 ## Usage
 

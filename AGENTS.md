@@ -187,7 +187,7 @@ Tinybird keeps the **previous Live** as Staging after promotion, for rollback. D
 
 Git push does nothing on Tinybird. The UI only changes after website **prod** deploy plus `strada database upgrade`.
 
-For self-hosted ClickHouse, add the `CREATE TABLE` DDL to `clickhouse.sql`. Users run it manually against their database.
+For self-hosted ClickHouse, add the `CREATE TABLE` DDL to `ingest/clickhouse.sql`. Users run it manually against their database. The local `strada dev` server applies the same file to every local project, so new tables must use `CREATE TABLE IF NOT EXISTS`.
 
 ### Cheap Tinybird schema evolution only
 
@@ -214,14 +214,34 @@ Lesson from DateTime64 TTL: ClickHouse rejects `DateTime64 + INTERVAL`. Cast wit
 
 ## Architecture
 
-Four packages in a pnpm monorepo, sharing a single D1 database:
+Packages in a pnpm monorepo. The website and collector share a single D1 database:
 
 - **db/** — Drizzle schema and D1 migrations. Owns all table definitions (BetterAuth core, orgs, projects, database config, tokens). Used by both website and collector.
 - **website/** — Cloudflare Worker (Spiceflow + BetterAuth). Handles auth (Google social login, device flow for CLI), org/project management API, database config storage, and query bridge to Tinybird/ClickHouse. The control plane.
+- **ingest/** — `@strada.sh/ingest`. Pure OTLP JSON → ClickHouse rows code (`buildTableWrites()`, transforms, error extraction, field mapping) plus `clickhouse.sql`. Shared by the collector and the local `strada dev` server, so cloud and local rows never drift.
 - **otel-collector/** — Cloudflare Worker (Spiceflow). Receives OTLP HTTP/JSON and forwards to Tinybird or ClickHouse as NDJSON. Shares the D1 binding with the website to resolve project config at ingest time. No env vars for credentials; everything comes from D1.
-- **cli/** — CLI tool (`strada`). Authenticates via device flow, manages projects, runs queries through the website API. Uses spiceflow typed fetch client with the website App type.
+- **cli/** — CLI tool (`strada`). Authenticates via device flow, manages projects, runs queries through the website API. Uses spiceflow typed fetch client with the website App type. Also hosts the local server (`strada dev`), see [Local projects](#local-projects).
 - **sdk/** — zero-dependency SDK with an OTel-compatible API for Node.js, browsers, and Workers.
 - **tinybird/** — Tinybird datasource definitions and materialized views, deployed with `tb deploy` via the CLI database create command.
+
+## Local projects
+
+Project ids that start with `local-` (for example `local-my-app`) never touch strada.sh. They are served by `strada dev`, one background server per machine on the fixed port `7872` (`sdk/src/local.ts`). Design notes and measurements: [docs/local-instrumentation.md](docs/local-instrumentation.md).
+
+```
+SDK / OTLP JSON exporter ──► POST 127.0.0.1:7872/local-my-app/v1/{traces,logs,metrics,batch}
+                                   │  cli/src/local-server.ts (Spiceflow, same buildTableWrites() as the collector)
+                                   ▼
+                     chDB data dir ~/.strada/local/chdb, one ClickHouse database per local project
+                                   ▲
+strada query/issues/logs -p local-* ──► POST 127.0.0.1:7872/api/v0/projects/:id/query (Bearer token from ~/.strada/local/server.json)
+```
+
+- The CLI routes by project id: `resolveProject()` returns local ids without login, `queryProject()` and `setIssueStatus()` call the local server for them. Cloud-only commands call `requireCloudProject()`.
+- `strada dev` is a goke daemon (`ctx.daemon`). chDB is not a dependency: `installChdb()` downloads the pinned npm tarballs on first use into `~/.cache/strada/chdb/<version>`.
+- Each project database gets `USE <project>` on its own chDB session, so SQL stays unchanged, like the Tinybird JWT filter in the cloud. Sessions use `session_timezone = 'UTC'` to match Tinybird.
+- The query API rejects requests with an `Origin` header and needs the token: browsers can POST to loopback and ClickHouse SQL can read local files.
+- `cli/src/dev.ts` and `cli/src/local-server.ts` stay out of `buildCli()`: the website bundles `buildCli()` into a Worker for remote MCP. `cli/src/local.ts` imports `node:module` lazily for the same reason.
 
 ## Website multi-tenant security
 
@@ -264,9 +284,9 @@ Tinybird Events API  or  ClickHouse HTTP Interface
 
 Each org has one database config row storing either Tinybird or ClickHouse credentials. The CLI `database create` command deploys Tinybird resources and saves tokens to the database. The collector reads these credentials from D1 at ingest time.
 
-When using ClickHouse backend, the collector remaps NDJSON keys from snake_case to PascalCase (the OTel ClickHouse standard) before INSERT. The field mapping logic lives in `otel-collector/src/field-mapping.ts`.
+When using ClickHouse backend, the collector remaps NDJSON keys from snake_case to PascalCase (the OTel ClickHouse standard) before INSERT. The field mapping logic lives in `ingest/src/field-mapping.ts`.
 
-The ClickHouse schema (`clickhouse.sql`) has `ProjectId` as the first column in every table and first in every sorting key, matching the Tinybird schema.
+The ClickHouse schema (`ingest/clickhouse.sql`) has `ProjectId` as the first column in every table and first in every sorting key, matching the Tinybird schema.
 
 ### Project isolation
 
@@ -290,7 +310,7 @@ The collector uses `import { env } from 'cloudflare:workers'` for the D1 binding
 
 Column names follow the **standard OTel ClickHouse exporter schema** (PascalCase): `TraceId`, `SpanId`, `ServiceName`, `ResourceAttributes`, etc. This is NOT a Tinybird-specific convention. It comes from the official OTel collector-contrib ClickHouse exporter at https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/exporter/clickhouseexporter/internal/sqltemplates.
 
-The only Strada addition is `ProjectId` as the first column in every table for project isolation. Both the Tinybird datasources and self-hosted ClickHouse schema (`clickhouse.sql`) include this column.
+The only Strada addition is `ProjectId` as the first column in every table for project isolation. Both the Tinybird datasources and self-hosted ClickHouse schema (`ingest/clickhouse.sql`) include this column.
 
 ## SDK (`@strada.sh/sdk`)
 

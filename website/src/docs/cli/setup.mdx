@@ -16,6 +16,8 @@ Strada resolves config by walking up from the current directory and using
 the closest matching scope. Use this once per app folder so commands like
 `strada logs` and `strada issues list` do not need `-p`.
 
+A local project (`-p local-my-app`) needs no org and no login.
+
 ## Usage
 
 ```sh
@@ -36,3 +38,13 @@ strada setup
 |--------|---------|-------------|
 | `-h, --help` | - | Display this message |
 | `-v, --version` | - | Display version number |
+
+## Examples
+
+```sh
+strada setup
+```
+
+```sh
+strada setup -p local-my-app
+```

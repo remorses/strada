@@ -64,7 +64,12 @@ const updateDatabaseRequestSchema = z.discriminatedUnion('backend', [
 ])
 
 const createProjectRequestSchema = z.object({
-  slug: z.string().min(1).regex(/^[a-z0-9-]+$/, 'slug must be lowercase alphanumeric with hyphens'),
+  slug: z
+    .string()
+    .min(1)
+    .regex(/^[a-z0-9-]+$/, 'slug must be lowercase alphanumeric with hyphens')
+    // The CLI routes `-p local-*` to the `strada dev` server on the user's machine.
+    .refine((slug) => !slug.startsWith('local-'), 'slugs starting with local- are reserved for local projects. Use `strada projects create <slug> --local` for one'),
 })
 
 const retentionDaysSchema = z.number().int().min(RETENTION_MIN_DAYS).max(RETENTION_MAX_DAYS).nullable()

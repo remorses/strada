@@ -18,7 +18,7 @@
     },
     {
       "name": "setup",
-      "description": "Save the default organization and project for the current folder.\n\nStrada resolves config by walking up from the current directory and using\nthe closest matching scope. Use this once per app folder so commands like\n`strada logs` and `strada issues list` do not need `-p`.",
+      "description": "Save the default organization and project for the current folder.\n\nStrada resolves config by walking up from the current directory and using\nthe closest matching scope. Use this once per app folder so commands like\n`strada logs` and `strada issues list` do not need `-p`.\n\nA local project (`-p local-my-app`) needs no org and no login.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -42,7 +42,7 @@
     },
     {
       "name": "projects_list",
-      "description": "List all projects in the current organization.\n\nShows project slugs and IDs. Use the slug with -p in other commands.\nSlugs often include an environment suffix (e.g. 'my-app-prod').\nThis also refreshes the local project cache.",
+      "description": "List local projects and the projects of the current organization.\n\nShows project slugs and IDs. Use the slug with -p in other commands.\nSlugs often include an environment suffix (e.g. 'my-app-prod').\nLocal projects (`local-*`) live on this machine and come from\n`strada dev`; they are listed only when its server is running.\nWithout `strada login`, only local projects are listed.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -55,13 +55,17 @@
     },
     {
       "name": "projects_create",
-      "description": "Create a new project and generate its first org-wide ingest token.\n\nThe generated project ID becomes the ingest hostname: `{projectId}-ingest.strada.sh`.\nThe token printed at creation is shown only once. Save it as `STRADA_TOKEN`\nfor server-side SDKs. Browser SDKs do not need a token.",
+      "description": "Create a new project and generate its first org-wide ingest token.\n\nThe generated project ID becomes the ingest hostname: `{projectId}-ingest.strada.sh`.\nThe token printed at creation is shown only once. Save it as `STRADA_TOKEN`\nfor server-side SDKs. Browser SDKs do not need a token.\n\nWith `--local`, creates `local-<slug>` on the `strada dev` server of this\nmachine instead: no login, no token, data never leaves the machine. The\nlocal project becomes the default for the current folder when the folder\nhas no project yet. Slugs that start with `local-` are always local.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "slug": {
             "type": "string",
             "description": "Positional argument slug"
+          },
+          "local": {
+            "type": "boolean",
+            "description": "Create a local project on this machine (served by `strada dev`)"
           },
           "org": {
             "type": "string",
@@ -150,7 +154,7 @@
     },
     {
       "name": "projects_delete",
-      "description": "Delete a project by its ID.\n\nThis removes the project from D1. Data already ingested into\nTinybird/ClickHouse is not deleted. Get the project ID from\n`strada projects list`.",
+      "description": "Delete a project by its ID.\n\nThis removes the project from D1. Data already ingested into\nTinybird/ClickHouse is not deleted. Get the project ID from\n`strada projects list`.\n\nFor a local project (`local-*`), this deletes its database and all its\nlocal telemetry on this machine.",
       "inputSchema": {
         "type": "object",
         "properties": {

@@ -11,8 +11,8 @@ import { goke } from "goke";
 import dedent from "string-dedent";
 import { z } from "zod";
 import { bold, cyan, dim, red, yellow, gray, green, white } from "./colors.ts";
-import { getApiClient, queryProject, type QueryResult } from "./api-client.ts";
-import { resolveProject, resolveProjects } from "./projects.ts";
+import { getApiClient, queryProject, setIssueStatus, type QueryResult } from "./api-client.ts";
+import { requireCloudProject, resolveProject, resolveProjects } from "./projects.ts";
 import { printTable, formatCount, timeAgo } from "./table.ts";
 import { parseDuration } from "./parse-duration.ts";
 
@@ -447,13 +447,7 @@ issuesCli
   .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .action(async (fingerprint, options, { console: output, process: proc }) => {
     const { project } = await resolveProject({ project: options.project || undefined, org: options.org || undefined });
-    const { safeFetch } = getApiClient();
-    const res = await safeFetch("/api/v0/projects/:projectId/issues/:fingerprintHash/status", {
-      method: "PUT",
-      params: { projectId: project.id, fingerprintHash: fingerprint },
-      body: { status: "resolved" },
-    });
-    if (res instanceof Error) throw res;
+    await setIssueStatus({ projectId: project.id, fingerprintHash: fingerprint, status: "resolved" });
     output.log(green(`Issue ${cyan(fingerprint)} marked as resolved`));
   });
 
@@ -474,13 +468,7 @@ issuesCli
   .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .action(async (fingerprint, options, { console: output, process: proc }) => {
     const { project } = await resolveProject({ project: options.project || undefined, org: options.org || undefined });
-    const { safeFetch } = getApiClient();
-    const res = await safeFetch("/api/v0/projects/:projectId/issues/:fingerprintHash/status", {
-      method: "PUT",
-      params: { projectId: project.id, fingerprintHash: fingerprint },
-      body: { status: "muted" },
-    });
-    if (res instanceof Error) throw res;
+    await setIssueStatus({ projectId: project.id, fingerprintHash: fingerprint, status: "muted" });
     output.log(yellow(`Issue ${cyan(fingerprint)} muted`));
   });
 
@@ -499,13 +487,7 @@ issuesCli
   .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .action(async (fingerprint, options, { console: output, process: proc }) => {
     const { project } = await resolveProject({ project: options.project || undefined, org: options.org || undefined });
-    const { safeFetch } = getApiClient();
-    const res = await safeFetch("/api/v0/projects/:projectId/issues/:fingerprintHash/status", {
-      method: "PUT",
-      params: { projectId: project.id, fingerprintHash: fingerprint },
-      body: { status: "open" },
-    });
-    if (res instanceof Error) throw res;
+    await setIssueStatus({ projectId: project.id, fingerprintHash: fingerprint, status: "open" });
     output.log(red(`Issue ${cyan(fingerprint)} reopened`));
   });
 
@@ -532,6 +514,7 @@ issuesCli
     }
 
     const { project } = await resolveProject({ project: options.project || undefined, org: options.org || undefined });
+    requireCloudProject(project);
     const { safeFetch } = getApiClient();
 
     const body: { assigneeMemberId?: string | null } = {};

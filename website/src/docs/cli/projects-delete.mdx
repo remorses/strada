@@ -16,6 +16,9 @@ This removes the project from D1. Data already ingested into
 Tinybird/ClickHouse is not deleted. Get the project ID from
 `strada projects list`.
 
+For a local project (`local-*`), this deletes its database and all its
+local telemetry on this machine.
+
 ## Usage
 
 ```sh
@@ -34,3 +37,9 @@ strada projects delete <id>
 |--------|---------|-------------|
 | `-h, --help` | - | Display this message |
 | `-v, --version` | - | Display version number |
+
+## Examples
+
+```sh
+strada projects delete local-my-app
+```

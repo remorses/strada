@@ -14,8 +14,10 @@
 // JSON.stringify() or Content-Type headers. Auth header is set globally on the client.
 
 import { createSpiceflowFetch } from "spiceflow/client";
+import { isLocalProjectId } from "@strada.sh/ingest";
 import type { App } from "strada-website/src/app.tsx";
 import { requireAuth, type AuthCtx } from "./config.ts";
+import { getLocalApiClient } from "./local.ts";
 import { inProcessMcp } from "./mcp-request.ts";
 
 export function createApiClient(opts: {
@@ -50,8 +52,18 @@ export interface QueryResult {
   raw?: string;
 }
 
-/** Run a SQL query against a project via the website API. */
+/** Run a SQL query against a project: strada.sh for cloud projects, the `strada dev` server for `local-*` ones. */
 export async function queryProject(projectId: string, sql: string): Promise<QueryResult> {
+  if (isLocalProjectId(projectId)) {
+    const { safeFetch } = await getLocalApiClient();
+    const res = await safeFetch("/api/v0/projects/:projectId/query", {
+      method: "POST",
+      params: { projectId },
+      body: { sql },
+    });
+    if (res instanceof Error) throw res;
+    return res;
+  }
   const { safeFetch } = getApiClient();
   const res = await safeFetch("/api/v0/projects/:projectId/query", {
     method: "POST",
@@ -60,4 +72,30 @@ export async function queryProject(projectId: string, sql: string): Promise<Quer
   });
   if (res instanceof Error) throw res;
   return res as QueryResult;
+}
+
+export type IssueStatus = "open" | "resolved" | "muted" | "ignored";
+
+/** Set the triage status of an issue on strada.sh or on the local server. */
+export async function setIssueStatus({
+  projectId,
+  fingerprintHash,
+  status,
+}: {
+  projectId: string;
+  fingerprintHash: string;
+  status: IssueStatus;
+}): Promise<void> {
+  const res = isLocalProjectId(projectId)
+    ? await (await getLocalApiClient()).safeFetch("/api/v0/projects/:projectId/issues/:fingerprintHash/status", {
+      method: "PUT",
+      params: { projectId, fingerprintHash },
+      body: { status },
+    })
+    : await getApiClient().safeFetch("/api/v0/projects/:projectId/issues/:fingerprintHash/status", {
+      method: "PUT",
+      params: { projectId, fingerprintHash },
+      body: { status },
+    });
+  if (res instanceof Error) throw res;
 }

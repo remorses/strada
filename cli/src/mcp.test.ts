@@ -77,6 +77,7 @@ describe("mcp command", () => {
         "logs",
         "services_list",
         "traces_list",
+        "traces_stats",
         "traces_span",
         "traces_view",
         "tokens_create",

@@ -4,16 +4,19 @@
 // or when a slug isn't found in the cache, the CLI fetches all projects from
 // the API and updates the cache. This avoids an API call on every command.
 
-import { goke } from "goke";
+import { goke, UserError } from "goke";
 import * as clack from "@clack/prompts";
 import dedent from "string-dedent";
 import { z } from "zod";
+import { LOCAL_PROJECT_PREFIX, isLocalProjectId, isValidLocalProjectId, localIngestEndpoint } from "@strada.sh/ingest";
 import { bold, cyan, dim, green } from "./colors.ts";
-import { getResolvedConfig, loadConfig, updateConfig } from "./config.ts";
+import { getResolvedConfig, getSessionToken, loadConfig, setScope, updateConfig } from "./config.ts";
 import type { CachedProject } from "./config.ts";
 import { getApiClient } from "./api-client.ts";
+import { checkLocalServer, getLocalApiClient } from "./local.ts";
+import { inProcessMcp } from "./mcp-request.ts";
 import { waitForTinybirdMigration } from "./tinybird-migrate.ts";
-import { resolveCurrentOrg } from "./orgs.ts";
+import { resolveCurrentOrg, type OrgInfo } from "./orgs.ts";
 import { printTable } from "./table.ts";
 import { RETENTION_MAX_DAYS, RETENTION_MIN_DAYS } from "./tinybird-retention.ts";
 
@@ -52,8 +55,30 @@ async function fetchAndCacheProjects(orgId: string): Promise<CachedProject[]> {
   return projects;
 }
 
+// ── Local projects ────────────────────────────────────────────────
+// `local-*` ids live on the `strada dev` server, not on strada.sh. The id is
+// also the slug, so `-p local-my-app` needs no login and no lookup.
+
+const LOCAL_ORG: OrgInfo = { id: "local", name: "local", role: "admin" };
+
+function localProject(id: string) {
+  return { id, slug: id };
+}
+
+/** `my-app` → `local-my-app`. Ids already starting with `local-` stay as they are. */
+export function toLocalProjectId(slug: string): string {
+  return isLocalProjectId(slug) ? slug : `${LOCAL_PROJECT_PREFIX}${slug}`;
+}
+
+/** Throw for commands that only exist on strada.sh (retention, alerts, checks, assignees). */
+export function requireCloudProject(project: { id: string }): void {
+  if (!isLocalProjectId(project.id)) return;
+  throw new UserError(`${project.id} is a local project. This command only works with strada.sh projects.`);
+}
+
 /** Resolve a project slug to its ID. Uses cache first, fetches on miss. */
 export async function resolveProjectId(orgId: string, slug: string): Promise<{ id: string; slug: string }> {
+  requireCloudProject({ id: slug });
   let projects = getOrgProjects(orgId);
 
   const cached = projects.find((p) => p.slug === slug);
@@ -67,8 +92,11 @@ export async function resolveProjectId(orgId: string, slug: string): Promise<{ i
 }
 
 export async function resolveProject(options: { project?: string; org?: string } = {}) {
-  const org = await ensureDefaultOrg({ org: options.org });
   const scoped = getResolvedConfig();
+  const localRef = options.project || (isLocalProjectId(scoped.projectId) ? scoped.projectId : undefined);
+  if (localRef && isLocalProjectId(localRef)) return { org: LOCAL_ORG, project: localProject(localRef) };
+
+  const org = await ensureDefaultOrg({ org: options.org });
   if (!options.project && scoped.orgId === org.id && scoped.projectId && scoped.projectSlug) {
     return { org, project: { id: scoped.projectId, slug: scoped.projectSlug } };
   }
@@ -81,17 +109,25 @@ export async function resolveProject(options: { project?: string; org?: string }
 }
 
 export async function resolveProjects(options: { project?: string[]; org?: string } = {}) {
-  const org = await ensureDefaultOrg({ org: options.org });
   const scoped = getResolvedConfig();
-  const slugs = options.project && options.project.length > 0
-    ? options.project
-    : scoped.orgId === org.id && scoped.projectSlug
-      ? [scoped.projectSlug]
-      : undefined;
+  const explicit = options.project && options.project.length > 0 ? options.project : undefined;
+  const localSlugs = explicit ?? (isLocalProjectId(scoped.projectId) ? [scoped.projectId!] : undefined);
+  if (localSlugs?.every(isLocalProjectId)) {
+    return { org: LOCAL_ORG, slugs: localSlugs, projects: localSlugs.map(localProject) };
+  }
+
+  const org = await ensureDefaultOrg({ org: options.org });
+  const slugs = explicit ?? (scoped.orgId === org.id && scoped.projectSlug ? [scoped.projectSlug] : undefined);
   if (!slugs) {
     throw new Error("No project configured for this folder. Run `strada setup` or pass `--project <slug>`.");
   }
-  return { org, slugs, projects: await Promise.all(slugs.map((slug) => resolveProjectId(org.id, slug))) };
+  return {
+    org,
+    slugs,
+    projects: await Promise.all(
+      slugs.map((slug) => (isLocalProjectId(slug) ? localProject(slug) : resolveProjectId(org.id, slug))),
+    ),
+  };
 }
 
 // ── Project commands ──────────────────────────────────────────────
@@ -159,15 +195,35 @@ projectsCli
   .command(
     "projects list",
     dedent`
-      List all projects in the current organization.
+      List local projects and the projects of the current organization.
 
       Shows project slugs and IDs. Use the slug with -p in other commands.
       Slugs often include an environment suffix (e.g. 'my-app-prod').
-      This also refreshes the local project cache.
+      Local projects (\`local-*\`) live on this machine and come from
+      \`strada dev\`; they are listed only when its server is running.
+      Without \`strada login\`, only local projects are listed.
     `,
   )
   .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .action(async (options, { console: output }) => {
+    // Remote MCP on strada.sh runs this command in a Worker: no local server there.
+    const isRemoteMcp = Boolean(inProcessMcp.getStore());
+    if (!isRemoteMcp && (await checkLocalServer()).status === "running") {
+      const { safeFetch } = await getLocalApiClient();
+      const res = await safeFetch("/api/v0/local/projects");
+      if (res instanceof Error) throw res;
+      output.log(bold("Local projects (strada dev):"));
+      output.log("");
+      if (res.projects.length === 0) output.log(dim("  None yet. Create one with `strada projects create my-app --local`."));
+      const width = Math.max(...res.projects.map((p) => p.id.length));
+      for (const p of res.projects) output.log(`  ${cyan(p.id.padEnd(width))}  ${dim(localIngestEndpoint(p.id))}`);
+      output.log("");
+    }
+    if (!isRemoteMcp && !getSessionToken() && !process.env.STRADA_SESSION_TOKEN) {
+      output.log(dim("Run `strada login` to list strada.sh projects too."));
+      return;
+    }
+
     const org = await ensureDefaultOrg({ org: options.org || undefined });
     // Always fetch fresh + update cache when user explicitly lists projects
     const projects = await fetchAndCacheProjects(org.id);
@@ -193,11 +249,18 @@ projectsCli
       The generated project ID becomes the ingest hostname: \`{projectId}-ingest.strada.sh\`.
       The token printed at creation is shown only once. Save it as \`STRADA_TOKEN\`
       for server-side SDKs. Browser SDKs do not need a token.
+
+      With \`--local\`, creates \`local-<slug>\` on the \`strada dev\` server of this
+      machine instead: no login, no token, data never leaves the machine. The
+      local project becomes the default for the current folder when the folder
+      has no project yet. Slugs that start with \`local-\` are always local.
     `,
   )
   .example('strada projects create my-app')
   .example('strada projects create my-app-prod')
   .example('strada projects create staging --all-days 7')
+  .example('strada projects create my-app --local')
+  .option("--local", "Create a local project on this machine (served by `strada dev`)")
   .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .option("--traces-days [days]", retentionDaysOption.describe("Trace retention in days, or -1 to keep forever"))
   .option("--logs-days [days]", retentionDaysOption.describe("Log and custom-event retention in days, or -1 to keep forever"))
@@ -205,6 +268,35 @@ projectsCli
   .option("--metrics-days [days]", retentionDaysOption.describe("Metrics retention in days, or -1 to keep forever"))
   .option("--all-days [days]", retentionDaysOption.describe("Set all four signals to the same number of days, or -1 to keep forever"))
   .action(async (slug, options, { console: output, process: proc }) => {
+    if (options.local || isLocalProjectId(slug)) {
+      const id = toLocalProjectId(slug);
+      if (!isValidLocalProjectId(id)) {
+        throw new UserError(`"${slug}" is not a valid slug. Use lowercase letters, digits and dashes, e.g. \`strada projects create my-app --local\`.`);
+      }
+      const { safeFetch } = await getLocalApiClient();
+      const res = await safeFetch("/api/v0/local/projects", { method: "POST", body: { id } });
+      if (res instanceof Error) throw res;
+      const scoped = getResolvedConfig(proc.cwd);
+      if (!scoped.projectId) setScope(proc.cwd, { projectId: id, projectSlug: id });
+
+      output.log(bold(res.created ? "Local project created!" : "Local project already exists."));
+      output.log("");
+      output.log(`  ID:              ${cyan(id)}`);
+      output.log(`  Ingest endpoint: ${localIngestEndpoint(id)}`);
+      output.log(dim("  No token needed. Data stays on this machine until you delete the project."));
+      output.log("");
+      output.log(`  ${bold("JS SDK")}   initStrada({ projectId: '${id}', service: 'my-app' })`);
+      output.log(`  ${bold("OTLP")}     OTEL_EXPORTER_OTLP_ENDPOINT=${localIngestEndpoint(id)} OTEL_EXPORTER_OTLP_PROTOCOL=http/json`);
+
+      output.log("");
+      if (!scoped.projectId) {
+        output.log(`${green("✔")} Default project for ${bold(proc.cwd)}. Try ${cyan("strada issues list")} or ${cyan('strada query "SELECT count() FROM otel_traces"')}.`);
+      } else if (scoped.projectId !== id) {
+        output.log(dim(`This folder uses ${scoped.projectSlug ?? scoped.projectId}. Pass \`-p ${id}\`, or make it the default with \`strada setup -p ${id}\`.`));
+      }
+      return;
+    }
+
     const retentionBody = buildRetentionUpdate(options)
     if (retentionBody instanceof Error) {
       output.error(retentionBody.message)
@@ -288,9 +380,20 @@ projectsCli
       This removes the project from D1. Data already ingested into
       Tinybird/ClickHouse is not deleted. Get the project ID from
       \`strada projects list\`.
+
+      For a local project (\`local-*\`), this deletes its database and all its
+      local telemetry on this machine.
     `,
   )
+  .example("strada projects delete local-my-app")
   .action(async (id, _options, { console: output }) => {
+    if (isLocalProjectId(id)) {
+      const local = await getLocalApiClient();
+      const res = await local.safeFetch("/api/v0/local/projects/:projectId", { method: "DELETE", params: { projectId: id } });
+      if (res instanceof Error) throw res;
+      output.log(`Local project ${id} and its data deleted.`);
+      return;
+    }
     const { safeFetch } = getApiClient();
     const res = await safeFetch("/api/v0/projects/:id", {
       method: "DELETE",
@@ -362,6 +465,7 @@ projectsCli
   .example("strada projects retention -p api")
   .action(async (options, { console: output }) => {
     const { project } = await resolveProject({ project: options.project, org: options.org })
+    requireCloudProject(project)
     const { safeFetch } = getApiClient()
     const res = await safeFetch("/api/v0/projects/:id/retention", {
       params: { id: project.id },
@@ -409,6 +513,7 @@ projectsCli
     }
 
     const { org, project } = await resolveProject({ project: options.project, org: options.org })
+    requireCloudProject(project)
     const { safeFetch } = getApiClient()
     const current = await safeFetch("/api/v0/projects/:id/retention", {
       params: { id: project.id },

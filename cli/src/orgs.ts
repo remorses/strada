@@ -4,6 +4,7 @@ import * as clack from "@clack/prompts";
 import { goke } from "goke";
 import dedent from "string-dedent";
 import { z } from "zod";
+import { isLocalProjectId } from "@strada.sh/ingest";
 import { bold, cyan, dim, green } from "./colors.ts";
 import { getResolvedConfig, setScope, updateConfig, loadConfig } from "./config.ts";
 import type { CachedProject } from "./config.ts";
@@ -98,14 +99,26 @@ orgsCli
       Strada resolves config by walking up from the current directory and using
       the closest matching scope. Use this once per app folder so commands like
       \`strada logs\` and \`strada issues list\` do not need \`-p\`.
+
+      A local project (\`-p local-my-app\`) needs no org and no login.
     `,
   )
   .option("--scope [path]", z.string().describe("Directory scope to configure (default: current directory)"))
   .option("--org [name-or-id]", z.string().describe("Organization name or ID"))
   .option("-p, --project [slug-or-id]", z.string().describe("Project slug or ID"))
+  .example("strada setup")
+  .example("strada setup -p local-my-app")
   .action(async (options, { console: output, process: proc }) => {
     const cwd = options.scope || proc.cwd;
     const isTty = process.stdin.isTTY && process.stdout.isTTY;
+
+    // Local projects need no org and no login.
+    if (options.project && isLocalProjectId(options.project)) {
+      setScope(cwd, { projectId: options.project, projectSlug: options.project });
+      output.log(green("✔") + ` Saved setup for ${bold(cwd)}`);
+      output.log(`  project: ${cyan(options.project)} ${dim("(local, served by `strada dev`)")}`);
+      return;
+    }
 
     const orgs = await fetchOrgs();
     let org = options.org ? findByNameOrId(orgs, options.org) : undefined;

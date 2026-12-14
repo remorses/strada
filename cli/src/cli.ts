@@ -8,11 +8,13 @@ import { createMcpAction } from "@goke/mcp";
 import dedent from "string-dedent";
 import packageJson from "../package.json" with { type: "json" };
 import { databaseCli } from "./database.ts";
+import { devCli } from "./dev.ts";
 import { buildCli, isMcpCommand } from "./command-tree.ts";
 
 export { isMcpCommand };
 
-export const cli = buildCli().use(databaseCli);
+// devCli stays out of buildCli(): strada.sh remote MCP bundles buildCli() into a Worker.
+export const cli = buildCli().use(databaseCli).use(devCli);
 
 // ── Default command (TUI) ─────────────────────────────────────────
 

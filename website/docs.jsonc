@@ -96,6 +96,11 @@
             "pages": ["docs/cli/database-create", "docs/cli/database-upgrade"]
           },
           {
+            "group": "Local",
+            "icon": "lucide:laptop",
+            "pages": ["docs/cli/dev", "docs/cli/dev-stop", "docs/cli/dev-logs"]
+          },
+          {
             "group": "Projects",
             "icon": "lucide:folder",
             "pages": [
@@ -123,6 +128,7 @@
             "icon": "lucide:route",
             "pages": [
               "docs/cli/traces-list",
+              "docs/cli/traces-stats",
               "docs/cli/traces-span",
               "docs/cli/traces-view"
             ]

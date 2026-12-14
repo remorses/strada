@@ -27,6 +27,7 @@ import {
   normalizeLogInput,
   applyBeforeSend,
   resolveMetricReaderOptions,
+  resolveEndpoint,
   resolveReleaseAttributes,
   shouldExportTelemetry,
   tryTelemetry,
@@ -854,6 +855,19 @@ describe("shouldExportTelemetry", () => {
         endpoint: "http://localhost:4318",
       }),
     ).toMatchInlineSnapshot(`true`);
+  });
+
+  it("sends local-* projects to the strada dev server", () => {
+    const options = { projectId: "local-my-app", service: "api" };
+    expect({
+      endpoint: resolveEndpoint(options),
+      exports: shouldExportTelemetry(options),
+    }).toMatchInlineSnapshot(`
+      {
+        "endpoint": "http://127.0.0.1:7872/local-my-app",
+        "exports": true,
+      }
+    `);
   });
 });
 

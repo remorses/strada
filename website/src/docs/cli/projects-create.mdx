@@ -16,6 +16,11 @@ The generated project ID becomes the ingest hostname: `{projectId}-ingest.strada
 The token printed at creation is shown only once. Save it as `STRADA_TOKEN`
 for server-side SDKs. Browser SDKs do not need a token.
 
+With `--local`, creates `local-<slug>` on the `strada dev` server of this
+machine instead: no login, no token, data never leaves the machine. The
+local project becomes the default for the current folder when the folder
+has no project yet. Slugs that start with `local-` are always local.
+
 ## Usage
 
 ```sh
@@ -32,6 +37,7 @@ strada projects create <slug>
 
 | Option | Default | Description |
 |--------|---------|-------------|
+| `--local` | - | Create a local project on this machine (served by `strada dev`) |
 | `--org [name-or-id]` | - | Organization override (defaults to folder setup) |
 | `--traces-days [days]` | - | Trace retention in days, or -1 to keep forever |
 | `--logs-days [days]` | - | Log and custom-event retention in days, or -1 to keep forever |
@@ -58,4 +64,8 @@ strada projects create my-app-prod
 
 ```sh
 strada projects create staging --all-days 7
+```
+
+```sh
+strada projects create my-app --local
 ```

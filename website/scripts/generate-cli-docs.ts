@@ -32,6 +32,7 @@ const icons: Record<string, string> = {
   traces: 'lucide:route',
   tokens: 'lucide:key',
   mcp: 'lucide:plug',
+  dev: 'lucide:laptop',
 }
 
 const pages = generateDocs({ cli, basePath: '.' })

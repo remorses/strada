@@ -33,6 +33,7 @@ import {
 export { warnOnce };
 export { ATTR } from "./attrs.ts";
 import { ATTR } from "./attrs.ts";
+import { isLocalProjectId, localIngestEndpoint } from "./local.ts";
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -50,7 +51,11 @@ export interface StradaTelemetryOptions {
 }
 
 export interface StradaOptions {
-  /** Strada project identifier. Used to construct the default ingest endpoint. */
+  /**
+   * Strada project identifier. Used to construct the default ingest endpoint.
+   * Ids that start with `local-` (for example `local-my-app`) send to the
+   * `strada dev` server on this machine instead of strada.sh.
+   */
   projectId: string;
   /** service.name resource attribute */
   service: string;
@@ -58,8 +63,9 @@ export interface StradaOptions {
    * Whether to export telemetry to the ingest endpoint.
    *
    * Defaults to `false` in dev mode (`import.meta.hot` is truthy, e.g. Vite,
-   * Webpack HMR, RSC dev servers) and `true` otherwise. Set explicitly to
-   * override the default in either direction.
+   * Webpack HMR, RSC dev servers) and `true` otherwise. Local projects
+   * (`local-*` ids) export in dev mode too, because their data never leaves
+   * the machine. Set explicitly to override the default in either direction.
    *
    * `enabled: false` is a full kill switch for both product analytics and
    * error reporting. The providers are still installed, so `track()`,
@@ -71,7 +77,7 @@ export interface StradaOptions {
    * that may be missing is safe without extra checks.
    */
   enabled?: boolean;
-  /** Override the ingest endpoint. Defaults to https://{projectId}-ingest.strada.sh */
+  /** Override the ingest endpoint. Defaults to https://{projectId}-ingest.strada.sh, or http://127.0.0.1:7872/{projectId} for local projects */
   endpoint?: string;
   /** Server-side org token. Do not pass this from browser bundles. */
   token?: string;
@@ -1070,6 +1076,7 @@ export function resolveEndpoint(options: StradaOptions): string {
   if (options.endpoint) {
     return options.endpoint.replace(/\/+$/, "").toLowerCase();
   }
+  if (isLocalProjectId(options.projectId)) return localIngestEndpoint(options.projectId);
   return `https://${options.projectId}-ingest.strada.sh`.toLowerCase();
 }
 
@@ -1102,6 +1109,7 @@ export function shouldExportTelemetry(options: StradaOptions): boolean {
     return false;
   }
   if (options.enabled !== undefined) return options.enabled;
+  if (isLocalProjectId(options.projectId)) return true;
   // Disable export by default in dev mode (import.meta.hot present).
   // Users can override with `enabled: true` to force export during development.
   if (isDevMode()) return false;

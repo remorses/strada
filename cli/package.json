@@ -61,10 +61,11 @@
   "dependencies": {
     "@clack/prompts": "^1.0.0",
     "@goke/mcp": "^0.1.2",
+    "@strada.sh/ingest": "workspace:^",
     "@termcast/utils": "^2.2.8",
     "@tinybirdco/sdk": "^0.0.64",
     "errore": "^0.14.1",
-    "goke": "^6.17.0",
+    "goke": "^6.20.0",
     "react": "^19.3.1",
     "spiceflow": "1.26.0-rsc.22",
     "string-dedent": "^3.0.2",
