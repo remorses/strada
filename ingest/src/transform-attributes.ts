@@ -2,7 +2,7 @@
 // The Go exporter converts all attribute values to strings.
 
 import type { AnyValue, KeyValue, Exemplar } from "./otlp-types.ts";
-import { ATTR } from "@strada.sh/sdk/src/attrs";
+import { ATTR } from "@strada.sh/sdk/attrs";
 
 export function anyValueToString(v: AnyValue | undefined): string {
   if (!v) return "";

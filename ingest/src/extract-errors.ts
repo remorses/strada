@@ -15,7 +15,7 @@ import type { ExportLogsServiceRequest, ExportTraceServiceRequest, KeyValue } fr
 import type { OtelErrorRow } from "./otel-row-types.ts";
 import { parseStackTrace } from "./parse-stacktrace.ts";
 import { convertAttributes, getServiceName, nanosToRFC3339, anyValueToString } from "./transform-attributes.ts";
-import { ATTR } from "@strada.sh/sdk/src/attrs";
+import { ATTR } from "@strada.sh/sdk/attrs";
 
 const CLOUDFLARE_WORKERS_PLATFORM = "cloudflare.workers";
 const CLOUDFLARE_EXCEPTION_OUTCOME = "exception";

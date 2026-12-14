@@ -52,6 +52,14 @@
       "types": "./dist/shared.d.ts",
       "default": "./dist/shared.js"
     },
+    "./attrs": {
+      "types": "./dist/attrs.d.ts",
+      "default": "./dist/attrs.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "default": "./dist/local.js"
+    },
     "./vite": {
       "types": "./dist/vite.d.ts",
       "default": "./dist/vite.js"

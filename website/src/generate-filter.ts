@@ -18,7 +18,7 @@ import { env } from 'cloudflare:workers'
 import dedent from 'string-dedent'
 import { generateText, tool, stepCountIs } from 'ai'
 import { createWorkersAI } from 'workers-ai-provider'
-import clickhouseSchema from '../../clickhouse.sql?raw'
+import clickhouseSchema from '../../ingest/clickhouse.sql?raw'
 
 export const AI_SEARCH_VIEWS = {
   issues: 'otel_errors',

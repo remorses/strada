@@ -1,0 +1,51 @@
+{
+  "name": "@strada.sh/ingest",
+  "version": "0.1.0",
+  "description": "OTLP JSON to Strada ClickHouse rows: transforms, error extraction and the ClickHouse schema shared by the Strada collector and the local strada dev server.",
+  "license": "MIT",
+  "author": "remorses <beats.by.morse@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/remorses/strada",
+    "directory": "ingest"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    "./package.json": "./package.json",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./clickhouse.sql": "./clickhouse.sql",
+    "./src": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./src/*": {
+      "types": "./src/*.ts",
+      "default": "./src/*.ts"
+    }
+  },
+  "files": [
+    "src",
+    "dist",
+    "clickhouse.sql"
+  ],
+  "scripts": {
+    "build": "rm -rf dist *.tsbuildinfo && tsc",
+    "prepublishOnly": "pnpm run build",
+    "typecheck": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@strada.sh/sdk": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "typescript": "^6.0.2",
+    "vitest": "^4.1.2"
+  }
+}

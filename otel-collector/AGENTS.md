@@ -38,6 +38,8 @@ Browser writes intentionally omit auth because browser secrets are public. Anony
 
 ## Transform pipeline
 
+The transforms live in `ingest/src/` (`@strada.sh/ingest`), shared with the local `strada dev` server. The collector only resolves the project, checks auth, and sends `buildTableWrites()` output to a backend.
+
 Each signal has a transform module that converts OTLP JSON into NDJSON:
 
 - `transform-traces.ts` — flattens `resourceSpans[].scopeSpans[].spans[]` into rows
@@ -77,5 +79,11 @@ Run tests with `vitest run` (not `vitest` which starts watch mode and never exit
 
 ```bash
 pnpm vitest run                           # all tests
-pnpm vitest run src/extract-errors.test.ts # single file
+pnpm vitest run src/get-project-id.test.ts # single file
+```
+
+Transform tests live in `ingest/`:
+
+```bash
+pnpm --dir ingest vitest run
 ```

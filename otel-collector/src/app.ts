@@ -3,16 +3,10 @@
 import { Spiceflow } from "spiceflow";
 import { cors } from "spiceflow/cors";
 import { trace } from "@strada.sh/sdk";
-import { datasources } from "./env.ts";
+import { buildTableWrites, readOtlpJson, type ExportBatchServiceRequest } from "@strada.sh/ingest";
 import { getProjectId } from "./get-project-id.ts";
 import { resolveProjectConfig } from "./resolve-config.ts";
-import { transformTraces } from "./transform-traces.ts";
-import { transformLogs } from "./transform-logs.ts";
-import { transformMetrics } from "./transform-metrics.ts";
 import { createBackend } from "./backend.ts";
-import { extractErrorsFromTraces, extractErrorsFromLogs } from "./extract-errors.ts";
-import { extractUsersFromLogs } from "./extract-users.ts";
-import type { ExportBatchServiceRequest } from "./otlp-types.ts";
 
 interface OtlpRequest {
   url: string;
@@ -96,44 +90,6 @@ async function requireIngestAccess({
   return false;
 }
 
-async function parseOtlpRequest<T>(request: OtlpRequest): Promise<T> {
-  const contentEncoding = request.headers.get("content-encoding");
-  if (!contentEncoding || contentEncoding.toLowerCase() === "identity") {
-    return (await request.json()) as T;
-  }
-
-  // Cloudflare Workers destinations send OTLP payloads with gzip compression.
-  // Decode here so the collector accepts the real export shape instead of only
-  // local SDK traffic, which often arrives uncompressed.
-  let stream = request.body;
-  if (!stream) {
-    throw new Response(JSON.stringify({ error: "missing request body" }), {
-      status: 400,
-      headers: { "content-type": "application/json" },
-    });
-  }
-
-  const encodings = contentEncoding.split(",").map((part) => part.trim().toLowerCase()).filter(Boolean).reverse();
-  for (const encoding of encodings) {
-    if (encoding === "gzip" || encoding === "x-gzip") {
-      stream = stream.pipeThrough(new DecompressionStream("gzip"));
-      continue;
-    }
-    if (encoding === "deflate") {
-      stream = stream.pipeThrough(new DecompressionStream("deflate"));
-      continue;
-    }
-
-    throw new Response(JSON.stringify({ error: `unsupported content-encoding: ${encoding}` }), {
-      status: 415,
-      headers: { "content-type": "application/json" },
-    });
-  }
-
-  const text = await new Response(stream).text();
-  return JSON.parse(text) as T;
-}
-
 async function resolveOrFail({
   db,
   projectId,
@@ -176,38 +132,22 @@ async function ingest({
   const config = await resolveOrFail({ db, projectId });
   const authenticated = await requireIngestAccess({ db, request, projectId, orgId: config.orgId, anonymousRateLimiter });
 
-  const parsed = await parseOtlpRequest<ExportBatchServiceRequest>(request);
-  const payload: ExportBatchServiceRequest = only ? { [only]: parsed[only] } : parsed;
-  const backend = createBackend(config);
-  const country = request.headers.get("cf-ipcountry") ?? undefined;
-  const userAgent = request.headers.get("user-agent") ?? undefined;
-
-  const tracesNdjson = transformTraces(payload, projectId, { country, userAgent });
-  const logsNdjson = transformLogs(payload, projectId);
-  // Both extractors end rows with "\n", so concatenation is valid NDJSON.
-  const errorsNdjson = extractErrorsFromTraces(payload, projectId) + extractErrorsFromLogs(payload, projectId);
-  const usersNdjson = authenticated ? extractUsersFromLogs(payload, projectId) : "";
-  const metrics = transformMetrics(payload, projectId, {
-    gauge: datasources.gauge,
-    sum: datasources.sum,
-    histogram: datasources.histogram,
-    exponentialHistogram: datasources.exponentialHistogram,
+  const writes = buildTableWrites({
+    payload: await readOtlpJson<ExportBatchServiceRequest>(request),
+    projectId,
+    only,
+    country: request.headers.get("cf-ipcountry") ?? undefined,
+    userAgent: request.headers.get("user-agent") ?? undefined,
+    includeUsers: authenticated,
   });
+  const backend = createBackend(config);
 
   // Await all writes so data is queryable when the SDK reports "export
   // succeeded." Using waitUntil() here would return 200 before data reaches
   // Tinybird/ClickHouse, causing noticeable lag (especially for traces which
   // trigger 2 materialized views on INSERT). Parallel sends keep total
   // latency = max(individual writes), not sum.
-  const sends: Promise<void>[] = [];
-  if (tracesNdjson) sends.push(backend.send(datasources.traces, "traces", tracesNdjson));
-  if (logsNdjson) sends.push(backend.send(datasources.logs, "logs", logsNdjson));
-  if (errorsNdjson) sends.push(backend.send(datasources.errors, "errors", errorsNdjson));
-  if (usersNdjson) sends.push(backend.send(datasources.users, "users", usersNdjson));
-  for (const metric of metrics) {
-    if (metric.ndjson) sends.push(backend.send(metric.datasource, metric.signal, metric.ndjson));
-  }
-  await Promise.all(sends);
+  await Promise.all(writes.map((write) => backend.send(write.table, write.signal, write.ndjson)));
 
   return {};
 }

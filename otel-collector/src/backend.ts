@@ -10,7 +10,7 @@
 //   HTTP interface with FORMAT JSONEachLine. Uses signal kind (not physical
 //   table name) for mapping lookup, so custom table names work correctly.
 
-import { remapNdjson, type SignalKind } from "./field-mapping.ts";
+import { remapNdjson, type SignalKind } from "@strada.sh/ingest";
 import type { ProjectConfig } from "./env.ts";
 
 function logBackendError({

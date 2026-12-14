@@ -2,7 +2,7 @@
 // Trusted server SDKs emit event.name = "strada.user.identify" through /v1/logs;
 // the collector stores the raw log and upserts the latest profile into otel_users.
 
-import { ATTR } from "@strada.sh/sdk/src/attrs";
+import { ATTR } from "@strada.sh/sdk/attrs";
 import type { ExportLogsServiceRequest } from "./otlp-types.ts";
 import type { OtelUserRow } from "./otel-row-types.ts";
 import { convertAttributes, nanosToRFC3339 } from "./transform-attributes.ts";
