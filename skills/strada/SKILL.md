@@ -6,7 +6,9 @@ description: >
   metrics, browser analytics, product events, health checks) that stores data in ClickHouse/Tinybird.
   ALWAYS load this skill when you need to interface with the Strada CLI, read or debug a project
   issue via OpenTelemetry data collected by Strada, set up and configure a project that uses Strada
-  for OpenTelemetry data ingestion, or add product analytics with track().
+  for OpenTelemetry data ingestion, or add product analytics with track(). Also load it to collect
+  telemetry locally (`strada dev`, `local-*` projects) or to instrument and profile a Rust program
+  (compiler, CLI) with tracing spans.
 ---
 
 # Strada
@@ -87,6 +89,38 @@ Use `traces stats` instead of viewing many traces one by one to compute medians.
 
 Running `strada` with no arguments opens a TUI (Issues, Logs, Traces, Analytics) that uses the same queries. Suggest it when the user wants to browse rather than run one-off commands.
 
+## Local projects (no cloud, no login)
+
+Project ids that start with `local-` keep telemetry on this machine. `strada dev` runs one background server for all of them on `http://127.0.0.1:7872`, storing rows in an embedded ClickHouse with the same tables, so every query command above works with `-p local-<name>`.
+
+```bash
+strada dev                                  # starts the background server, or prints it if running
+strada projects create my-app --local       # local-my-app, becomes the folder default
+strada issues list                          # same commands as cloud projects
+```
+
+- JS SDK: `initStrada({ projectId: 'local-my-app', service: 'api' })`. Nothing else; it exports in dev mode too.
+- Any OTLP exporter: `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:7872/local-my-app`, **JSON only** (`OTEL_EXPORTER_OTLP_PROTOCOL=http/json`). Protobuf bodies get `415`.
+- Data not showing up: `strada dev logs` prints every ingest with row counts per table. `strada dev --force` restarts the server.
+
+## Rust programs and profiling
+
+Rust apps instrument with the standard `tracing` crate and vendor one file, `otlp_json.rs`, that exports spans and logs as OTLP JSON (no protobuf, deps `tracing` + `tracing-subscriber` only). For compilers, CLIs and batch jobs, a `--profile` flag sends spans to a local project, then `strada traces view`, `strada traces stats` and SQL show phases, sequential steps, parallelism per phase and child processes. Read both files in full before adding it:
+
+```bash
+curl -s https://raw.githubusercontent.com/remorses/strada/main/example-rust/README.md
+curl -s https://raw.githubusercontent.com/remorses/strada/main/example-rust/profiling.md
+curl -s https://raw.githubusercontent.com/remorses/strada/main/example-rust/src/otlp_json.rs      # the file to vendor
+curl -s https://raw.githubusercontent.com/remorses/strada/main/example-rust/examples/compiler_profile.rs
+```
+
+Rules that are easy to get wrong:
+
+- Worker threads do not inherit the current span: create worker spans with `info_span!(parent: &parent, ...)`.
+- Child processes join the trace only if you pass `otlp_json::current_traceparent()` as the `TRACEPARENT` env var.
+- Drop the `FlushGuard` before the process ends. `std::process::exit()` skips it and loses queued spans.
+- Use the tool's own endpoint env var for `--profile`, not `OTEL_EXPORTER_OTLP_ENDPOINT`, which shells often export for another app.
+
 ## Rules for instrumenting an app
 
 These are the mistakes models make in this SDK. The reasoning behind each one is in the quickstart and the SDK reference.
@@ -109,7 +143,7 @@ These are the mistakes models make in this SDK. The reasoning behind each one is
 
 Read `website/src/docs/querying.mdx` (curl URL above) before composing a query. The two rules that silently corrupt results if ignored:
 
-- **Never add `WHERE ProjectId`.** The JWT injects project scoping already.
+- **Never add `WHERE ProjectId`.** The JWT injects project scoping already (local projects are scoped by database).
 - **Materialized views need merge combinators.** `uniqMerge(Visits)`, `countMerge(Hits)` on `otel_analytics_*`, never plain `count()`.
 
 ## AGENTS.md notice
