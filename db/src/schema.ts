@@ -6,9 +6,7 @@ import * as orm from "drizzle-orm";
 import * as s from "drizzle-orm/sqlite-core";
 import { ulid } from "ulid";
 
-// Integer column that stores epoch milliseconds as a plain number.
-// Accepts Date objects in toDriver so BetterAuth's internal Date params
-// don't crash D1's .bind() which only accepts string | number | null | ArrayBuffer.
+// Integer column that stores epoch milliseconds as a plain number for app APIs.
 export const epochMs = s.customType<{ data: number; driverParam: number }>({
   dataType() {
     return "integer";
@@ -19,22 +17,6 @@ export const epochMs = s.customType<{ data: number; driverParam: number }>({
   },
   fromDriver(value: unknown): number {
     return value as number;
-  },
-});
-
-// Better Auth date fields. D1 still stores INTEGER ms. Runtime values are Date
-// so cookie cache and OAuth freshness checks match Better Auth's schema.
-export const authDate = s.customType<{ data: Date; driverParam: number }>({
-  dataType() {
-    return "integer";
-  },
-  toDriver(value: unknown): number {
-    if (value instanceof Date) return value.getTime();
-    return value as number;
-  },
-  fromDriver(value: unknown): Date {
-    if (value instanceof Date || value == null) return value as Date;
-    return new Date(value as number);
   },
 });
 
@@ -53,10 +35,12 @@ export const user = s.sqliteTable("user", {
     .notNull()
     .default(false),
   image: s.text("image"),
-  createdAt: authDate("created_at")
+  createdAt: s
+    .integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-  updatedAt: authDate("updated_at")
+  updatedAt: s
+    .integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
 });
@@ -74,13 +58,15 @@ export const session = s.sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     token: s.text("token").notNull().unique(),
-    expiresAt: authDate("expires_at").notNull(),
+    expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     ipAddress: s.text("ip_address"),
     userAgent: s.text("user_agent"),
-    createdAt: authDate("created_at")
+    createdAt: s
+      .integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
-    updatedAt: authDate("updated_at")
+    updatedAt: s
+      .integer("updated_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
   },
@@ -103,15 +89,17 @@ export const account = s.sqliteTable(
     providerId: s.text("provider_id").notNull(),
     accessToken: s.text("access_token"),
     refreshToken: s.text("refresh_token"),
-    accessTokenExpiresAt: authDate("access_token_expires_at"),
-    refreshTokenExpiresAt: authDate("refresh_token_expires_at"),
+    accessTokenExpiresAt: s.integer("access_token_expires_at", { mode: "timestamp_ms" }),
+    refreshTokenExpiresAt: s.integer("refresh_token_expires_at", { mode: "timestamp_ms" }),
     scope: s.text("scope"),
     idToken: s.text("id_token"),
     password: s.text("password"),
-    createdAt: authDate("created_at")
+    createdAt: s
+      .integer("created_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
-    updatedAt: authDate("updated_at")
+    updatedAt: s
+      .integer("updated_at", { mode: "timestamp_ms" })
       .notNull()
       .$defaultFn(() => new Date()),
   },
@@ -126,11 +114,13 @@ export const verification = s.sqliteTable("verification", {
     .$defaultFn(() => ulid()),
   identifier: s.text("identifier").notNull(),
   value: s.text("value").notNull(),
-  expiresAt: authDate("expires_at").notNull(),
-  createdAt: authDate("created_at")
+  expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  createdAt: s
+    .integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-  updatedAt: authDate("updated_at")
+  updatedAt: s
+    .integer("updated_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
 });
@@ -497,10 +487,11 @@ export const jwks = s.sqliteTable("jwks", {
     .$defaultFn(() => ulid()),
   publicKey: s.text("public_key").notNull(),
   privateKey: s.text("private_key").notNull(),
-  createdAt: authDate("created_at")
+  createdAt: s
+    .integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
-  expiresAt: authDate("expires_at"),
+  expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }),
   alg: s.text("alg"),
   crv: s.text("crv"),
 });
@@ -524,9 +515,10 @@ export const oauthClient = s.sqliteTable(
     subjectType: s.text("subject_type"),
     scopes: s.text("scopes", { mode: "json" }).$type<string[]>(),
     clientCredentialsScopes: s.text("client_credentials_scopes", { mode: "json" }).$type<string[]>(),
-    userId: s.text("user_id").references(() => user.id),
-    createdAt: authDate("created_at").$defaultFn(() => new Date()),
-    updatedAt: authDate("updated_at").$defaultFn(() => new Date()),
+    // Shared CIMD clients must never cascade-delete when a user is deleted.
+    userId: s.text("user_id").references(() => user.id, { onDelete: "no action" }),
+    createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
+    updatedAt: s.integer("updated_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
     name: s.text("name"),
     uri: s.text("uri"),
     icon: s.text("icon"),
@@ -577,8 +569,8 @@ export const oauthResource = s.sqliteTable("oauth_resource", {
     .integer("dpop_bound_access_tokens_required", { mode: "boolean" })
     .default(false),
   disabled: s.integer("disabled", { mode: "boolean" }).default(false),
-  createdAt: authDate("created_at").$defaultFn(() => new Date()),
-  updatedAt: authDate("updated_at").$defaultFn(() => new Date()),
+  createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
+  updatedAt: s.integer("updated_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
   policyVersion: s.integer("policy_version", { mode: "number" }).default(1),
   metadata: s.text("metadata", { mode: "json" }),
 });
@@ -600,7 +592,7 @@ export const oauthClientResource = s.sqliteTable(
       .notNull()
       .references(() => oauthResource.identifier, { onDelete: "cascade" }),
     metadata: s.text("metadata", { mode: "json" }),
-    createdAt: authDate("created_at").$defaultFn(() => new Date()),
+    createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
   },
   (table) => [
     s.index("oauth_client_resource_client_id_idx").on(table.clientId),
@@ -620,28 +612,30 @@ export const oauthRefreshToken = s.sqliteTable(
       .notNull()
       .$defaultFn(() => ulid()),
     token: s.text("token").notNull().unique(),
+    // Shared CIMD client grants must not cascade across users.
     clientId: s
       .text("client_id")
       .notNull()
-      .references(() => oauthClient.clientId),
+      .references(() => oauthClient.clientId, { onDelete: "no action" }),
     sessionId: s
       .text("session_id")
       .references(() => session.id, { onDelete: "set null" }),
+    // Revoke grants explicitly in FK order before deleting a user.
     userId: s
       .text("user_id")
       .notNull()
-      .references(() => user.id),
+      .references(() => user.id, { onDelete: "no action" }),
     referenceId: s.text("reference_id"),
     authorizationCodeId: s.text("authorization_code_id"),
     resources: s.text("resources", { mode: "json" }).$type<string[]>(),
     requestedUserInfoClaims: s.text("requested_user_info_claims", { mode: "json" }).$type<string[]>(),
-    expiresAt: authDate("expires_at"),
-    createdAt: authDate("created_at").$defaultFn(() => new Date()),
-    revoked: authDate("revoked"),
-    rotatedAt: authDate("rotated_at"),
+    expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }),
+    createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
+    revoked: s.integer("revoked", { mode: "timestamp_ms" }),
+    rotatedAt: s.integer("rotated_at", { mode: "timestamp_ms" }),
     rotationReplayResponse: s.text("rotation_replay_response"),
-    rotationReplayExpiresAt: authDate("rotation_replay_expires_at"),
-    authTime: authDate("auth_time"),
+    rotationReplayExpiresAt: s.integer("rotation_replay_expires_at", { mode: "timestamp_ms" }),
+    authTime: s.integer("auth_time", { mode: "timestamp_ms" }),
     confirmation: s.text("confirmation", { mode: "json" }),
     scopes: s.text("scopes", { mode: "json" }).$type<string[]>().notNull(),
   },
@@ -664,24 +658,27 @@ export const oauthAccessToken = s.sqliteTable(
       .notNull()
       .$defaultFn(() => ulid()),
     token: s.text("token").unique(),
+    // Shared CIMD client grants must not cascade across users.
     clientId: s
       .text("client_id")
       .notNull()
-      .references(() => oauthClient.clientId),
+      .references(() => oauthClient.clientId, { onDelete: "no action" }),
     sessionId: s
       .text("session_id")
       .references(() => session.id, { onDelete: "set null" }),
-    userId: s.text("user_id").references(() => user.id),
+    // Revoke grants explicitly in FK order before deleting a user.
+    userId: s.text("user_id").references(() => user.id, { onDelete: "no action" }),
     referenceId: s.text("reference_id"),
     authorizationCodeId: s.text("authorization_code_id"),
     resources: s.text("resources", { mode: "json" }).$type<string[]>(),
     requestedUserInfoClaims: s.text("requested_user_info_claims", { mode: "json" }).$type<string[]>(),
+    // Preserve explicit deletion ordering between access and refresh tokens.
     refreshId: s
       .text("refresh_id")
-      .references(() => oauthRefreshToken.id),
-    expiresAt: authDate("expires_at"),
-    createdAt: authDate("created_at").$defaultFn(() => new Date()),
-    revoked: authDate("revoked"),
+      .references(() => oauthRefreshToken.id, { onDelete: "no action" }),
+    expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }),
+    createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
+    revoked: s.integer("revoked", { mode: "timestamp_ms" }),
     confirmation: s.text("confirmation", { mode: "json" }),
     scopes: s.text("scopes", { mode: "json" }).$type<string[]>().notNull(),
   },
@@ -704,17 +701,19 @@ export const oauthConsent = s.sqliteTable(
       .primaryKey()
       .notNull()
       .$defaultFn(() => ulid()),
+    // Shared CIMD client grants must not cascade across users.
     clientId: s
       .text("client_id")
       .notNull()
-      .references(() => oauthClient.clientId),
-    userId: s.text("user_id").references(() => user.id),
+      .references(() => oauthClient.clientId, { onDelete: "no action" }),
+    // Revoke consents explicitly in FK order before deleting a user.
+    userId: s.text("user_id").references(() => user.id, { onDelete: "no action" }),
     referenceId: s.text("reference_id"),
     resources: s.text("resources", { mode: "json" }).$type<string[]>(),
     requestedUserInfoClaims: s.text("requested_user_info_claims", { mode: "json" }).$type<string[]>(),
     scopes: s.text("scopes", { mode: "json" }).$type<string[]>().notNull(),
-    createdAt: authDate("created_at").$defaultFn(() => new Date()),
-    updatedAt: authDate("updated_at").$defaultFn(() => new Date()),
+    createdAt: s.integer("created_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
+    updatedAt: s.integer("updated_at", { mode: "timestamp_ms" }).$defaultFn(() => new Date()),
   },
   (table) => [
     s.index("oauth_consent_client_id_idx").on(table.clientId),
@@ -728,7 +727,7 @@ export const oauthClientAssertion = s.sqliteTable("oauth_client_assertion", {
     .primaryKey()
     .notNull()
     .$defaultFn(() => ulid()),
-  expiresAt: authDate("expires_at").notNull(),
+  expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }).notNull(),
 });
 
 export const deviceCode = s.sqliteTable(
@@ -744,12 +743,12 @@ export const deviceCode = s.sqliteTable(
     userId: s
       .text("user_id")
       .references(() => user.id, { onDelete: "cascade" }),
-    expiresAt: authDate("expires_at").notNull(),
+    expiresAt: s.integer("expires_at", { mode: "timestamp_ms" }).notNull(),
     status: s
       .text("status", { enum: ["pending", "approved", "denied", "expired"] })
       .notNull()
       .default("pending"),
-    lastPolledAt: authDate("last_polled_at"),
+    lastPolledAt: s.integer("last_polled_at", { mode: "timestamp_ms" }),
     pollingInterval: s.integer("polling_interval", { mode: "number" }),
     clientId: s.text("client_id"),
     scope: s.text("scope"),
@@ -785,8 +784,15 @@ export const relations = orm.defineRelations(
   },
   (r) => ({
     user: {
-      sessions: r.many.session(),
-      accounts: r.many.account(),
+      sessions: r.many.session({ from: r.user.id, to: r.session.userId }),
+      accounts: r.many.account({ from: r.user.id, to: r.account.userId }),
+      orgMembers: r.many.orgMember({ from: r.user.id, to: r.orgMember.userId }),
+      orgTokens: r.many.orgToken({ from: r.user.id, to: r.orgToken.createdBy }),
+      deviceCodes: r.many.deviceCode({ from: r.user.id, to: r.deviceCode.userId }),
+      oauthClients: r.many.oauthClient({ from: r.user.id, to: r.oauthClient.userId }),
+      oauthRefreshTokens: r.many.oauthRefreshToken({ from: r.user.id, to: r.oauthRefreshToken.userId }),
+      oauthAccessTokens: r.many.oauthAccessToken({ from: r.user.id, to: r.oauthAccessToken.userId }),
+      oauthConsents: r.many.oauthConsent({ from: r.user.id, to: r.oauthConsent.userId }),
       orgs: r.many.org({
         from: r.user.id.through(r.orgMember.userId),
         to: r.org.id.through(r.orgMember.orgId),
@@ -794,6 +800,8 @@ export const relations = orm.defineRelations(
     },
     session: {
       user: r.one.user({ from: r.session.userId, to: r.user.id }),
+      oauthRefreshTokens: r.many.oauthRefreshToken({ from: r.session.id, to: r.oauthRefreshToken.sessionId }),
+      oauthAccessTokens: r.many.oauthAccessToken({ from: r.session.id, to: r.oauthAccessToken.sessionId }),
     },
     account: {
       user: r.one.user({ from: r.account.userId, to: r.user.id }),
@@ -825,6 +833,7 @@ export const relations = orm.defineRelations(
         from: r.project.databaseId,
         to: r.database.id,
       }),
+      alertRules: r.many.alertRule({ from: r.project.id, to: r.alertRule.projectId }),
     },
     orgToken: {
       org: r.one.org({ from: r.orgToken.orgId, to: r.org.id }),
@@ -836,34 +845,71 @@ export const relations = orm.defineRelations(
     jwks: {},
     oauthClient: {
       user: r.one.user({ from: r.oauthClient.userId, to: r.user.id }),
+      oauthClientResources: r.many.oauthClientResource({
+        from: r.oauthClient.clientId,
+        to: r.oauthClientResource.clientId,
+      }),
+      oauthRefreshTokens: r.many.oauthRefreshToken({
+        from: r.oauthClient.clientId,
+        to: r.oauthRefreshToken.clientId,
+      }),
+      oauthAccessTokens: r.many.oauthAccessToken({
+        from: r.oauthClient.clientId,
+        to: r.oauthAccessToken.clientId,
+      }),
+      oauthConsents: r.many.oauthConsent({
+        from: r.oauthClient.clientId,
+        to: r.oauthConsent.clientId,
+      }),
     },
-    oauthResource: {},
+    oauthResource: {
+      oauthClientResources: r.many.oauthClientResource({
+        from: r.oauthResource.identifier,
+        to: r.oauthClientResource.resourceId,
+      }),
+    },
     oauthClientResource: {
-      client: r.one.oauthClient({
+      oauthClient: r.one.oauthClient({
         from: r.oauthClientResource.clientId,
         to: r.oauthClient.clientId,
       }),
-      resource: r.one.oauthResource({
+      oauthResource: r.one.oauthResource({
         from: r.oauthClientResource.resourceId,
         to: r.oauthResource.identifier,
       }),
     },
     oauthRefreshToken: {
-      client: r.one.oauthClient({
+      oauthClient: r.one.oauthClient({
         from: r.oauthRefreshToken.clientId,
         to: r.oauthClient.clientId,
       }),
+      session: r.one.session({
+        from: r.oauthRefreshToken.sessionId,
+        to: r.session.id,
+      }),
       user: r.one.user({ from: r.oauthRefreshToken.userId, to: r.user.id }),
+      oauthAccessTokens: r.many.oauthAccessToken({
+        from: r.oauthRefreshToken.id,
+        to: r.oauthAccessToken.refreshId,
+      }),
     },
     oauthAccessToken: {
-      client: r.one.oauthClient({
+      oauthClient: r.one.oauthClient({
         from: r.oauthAccessToken.clientId,
         to: r.oauthClient.clientId,
       }),
+      session: r.one.session({
+        from: r.oauthAccessToken.sessionId,
+        to: r.session.id,
+      }),
       user: r.one.user({ from: r.oauthAccessToken.userId, to: r.user.id }),
+      oauthRefreshToken: r.one.oauthRefreshToken({
+        from: r.oauthAccessToken.refreshId,
+        to: r.oauthRefreshToken.id,
+      }),
     },
     oauthConsent: {
-      client: r.one.oauthClient({
+      oauthClient: r.one.oauthClient({
         from: r.oauthConsent.clientId,
         to: r.oauthClient.clientId,
       }),

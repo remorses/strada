@@ -10,10 +10,156 @@ import { getResolvedConfig, saveConfig, getBaseUrl, setScope } from "./config.ts
 
 export const loginCli = goke();
 
-const CLI_CLIENT_ID = "strada-cli"
+export const CLI_CLIENT_ID = "strada-cli";
+const DEFAULT_POLL_INTERVAL_SEC = 5;
+const DEFAULT_EXPIRES_IN_SEC = 300;
+const SLOW_DOWN_INCREMENT_MS = 5_000;
+const MS_PER_SECOND = 1_000;
 
 async function readJson<T>(response: Response): Promise<T> {
   return JSON.parse(await response.text()) as T;
+}
+
+async function readJsonOrNull<T>(response: Response): Promise<T | null> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+function sleepMs({ ms, signal }: { ms: number; signal: AbortSignal }): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export type DevicePollResult =
+  | { status: "approved"; accessToken: string }
+  | { status: "expired" }
+  | { status: "denied" }
+  | { status: "timeout" }
+  | { status: "failed"; message: string };
+
+export async function pollDeviceToken({
+  baseUrl,
+  deviceCode,
+  clientId = CLI_CLIENT_ID,
+  initialIntervalMs,
+  deadlineMs,
+  signal,
+  fetchFn = fetch,
+  sleepFn = sleepMs,
+  nowFn = Date.now,
+}: {
+  baseUrl: string;
+  deviceCode: string;
+  clientId?: string;
+  initialIntervalMs: number;
+  deadlineMs: number;
+  signal: AbortSignal;
+  fetchFn?: typeof fetch;
+  sleepFn?: (opts: { ms: number; signal: AbortSignal }) => Promise<void>;
+  nowFn?: () => number;
+}): Promise<DevicePollResult> {
+  let pollIntervalMs = initialIntervalMs;
+  const tokenUrl = new URL("/api/auth/device/token", baseUrl);
+
+  if (signal.aborted) {
+    return { status: "failed", message: "Login cancelled." };
+  }
+
+  while (true) {
+    const remainingBeforeSleepMs = deadlineMs - nowFn();
+    if (remainingBeforeSleepMs <= 0) {
+      return { status: "timeout" };
+    }
+
+    await sleepFn({ ms: Math.min(pollIntervalMs, remainingBeforeSleepMs), signal });
+    if (signal.aborted) {
+      return { status: "failed", message: "Login cancelled." };
+    }
+
+    const remainingBeforeFetchMs = deadlineMs - nowFn();
+    if (remainingBeforeFetchMs <= 0) {
+      return { status: "timeout" };
+    }
+
+    const deadlineSignal = AbortSignal.timeout(remainingBeforeFetchMs);
+    const requestSignal = AbortSignal.any([signal, deadlineSignal]);
+
+    let pollRes: Response;
+    let pollBody: {
+      access_token?: string;
+      error?: string;
+      error_description?: string;
+    } | null;
+    try {
+      pollRes = await fetchFn(tokenUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+          device_code: deviceCode,
+          client_id: clientId,
+        }),
+        signal: requestSignal,
+      });
+
+      // Read the body exactly once inside the abort handler — Response.body can only be consumed once.
+      pollBody = await readJsonOrNull<{
+        access_token?: string;
+        error?: string;
+        error_description?: string;
+      }>(pollRes);
+    } catch (error) {
+      if (signal.aborted) {
+        return { status: "failed", message: "Login cancelled." };
+      }
+      if (deadlineSignal.aborted || nowFn() >= deadlineMs) {
+        return { status: "timeout" };
+      }
+      throw error;
+    }
+
+    if (pollRes.ok && pollBody?.access_token) {
+      return { status: "approved", accessToken: pollBody.access_token };
+    }
+
+    if (pollBody?.error === "authorization_pending") {
+      continue;
+    }
+    if (pollBody?.error === "slow_down") {
+      // RFC 8628 Section 3.5: increase polling interval by 5 seconds for all subsequent polls.
+      pollIntervalMs += SLOW_DOWN_INCREMENT_MS;
+      continue;
+    }
+    if (pollBody?.error === "expired_token") {
+      return { status: "expired" };
+    }
+    if (pollBody?.error === "access_denied") {
+      return { status: "denied" };
+    }
+
+    const message = pollBody?.error_description || pollBody?.error || `HTTP ${pollRes.status}`;
+    return { status: "failed", message };
+  }
+
+  return { status: "timeout" };
 }
 
 function getLoginInteractivityError() {
@@ -107,8 +253,9 @@ async function loginAction(
     interval: number;
   }>(deviceRes);
 
-  const verificationUrl = deviceData.verification_uri_complete ||
-    `${baseUrl}${deviceData.verification_uri}?user_code=${deviceData.user_code}`;
+  const fallbackVerificationUrl = new URL(deviceData.verification_uri || "/device", baseUrl);
+  fallbackVerificationUrl.searchParams.set("user_code", deviceData.user_code);
+  const verificationUrl = deviceData.verification_uri_complete || fallbackVerificationUrl.href;
 
   clack.log.info(`Your code: ${bold(cyan(deviceData.user_code))}`);
   clack.log.info(`Opening browser to approve...`);
@@ -118,48 +265,45 @@ async function loginAction(
   const spinner = clack.spinner();
   spinner.start("Waiting for approval...");
 
-  const pollInterval = (deviceData.interval || 5) * 1000;
-  const deadline = Date.now() + (deviceData.expires_in || 300) * 1000;
+  const initialIntervalMs = (deviceData.interval || DEFAULT_POLL_INTERVAL_SEC) * MS_PER_SECOND;
+  const deadlineMs = Date.now() + (deviceData.expires_in || DEFAULT_EXPIRES_IN_SEC) * MS_PER_SECOND;
+  const controller = new AbortController();
 
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, pollInterval));
+  const pollResult = await pollDeviceToken({
+    baseUrl,
+    deviceCode: deviceData.device_code,
+    clientId: CLI_CLIENT_ID,
+    initialIntervalMs,
+    deadlineMs,
+    signal: controller.signal,
+  });
 
-    const pollRes = await fetch(new URL("/api/auth/device/token", baseUrl), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-        device_code: deviceData.device_code,
-        client_id: CLI_CLIENT_ID,
-      }),
-    });
-
-    // Read the body exactly once — Response.body can only be consumed once.
-    const pollBody = await readJson<{ access_token?: string; error?: string }>(pollRes);
-
-    if (pollRes.ok && pollBody.access_token) {
-      spinner.stop("Approved!");
-      setScope("/", { sessionToken: pollBody.access_token, baseUrl });
-      clack.log.success(`Logged in to ${cyan(baseUrl)}`);
-      clack.outro("Done");
-      return;
-    }
-
-    if (pollBody.error === "expired_token") {
-      spinner.stop("Code expired");
-      clack.log.error("Device code expired. Run `strada login` again.");
-      return proc.exit(1);
-    }
-    if (pollBody.error === "access_denied") {
-      spinner.stop("Denied");
-      clack.log.error("Login was denied.");
-      return proc.exit(1);
-    }
-    // authorization_pending or slow_down — keep polling
+  if (pollResult.status === "approved") {
+    spinner.stop("Approved!");
+    setScope("/", { sessionToken: pollResult.accessToken, baseUrl });
+    clack.log.success(`Logged in to ${cyan(baseUrl)}`);
+    clack.outro("Done");
+    return;
   }
 
-  spinner.stop("Timed out");
-  clack.log.error("Login timed out. Run `strada login` again.");
+  if (pollResult.status === "expired") {
+    spinner.stop("Code expired");
+    clack.log.error("Device code expired. Run `strada login` again.");
+    return proc.exit(1);
+  }
+  if (pollResult.status === "denied") {
+    spinner.stop("Denied");
+    clack.log.error("Login was denied.");
+    return proc.exit(1);
+  }
+  if (pollResult.status === "timeout") {
+    spinner.stop("Timed out");
+    clack.log.error("Login timed out. Run `strada login` again.");
+    return proc.exit(1);
+  }
+
+  spinner.stop("Failed");
+  clack.log.error(`Device login failed: ${pollResult.message}`);
   return proc.exit(1);
 }
 

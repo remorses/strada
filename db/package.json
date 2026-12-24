@@ -20,8 +20,8 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.6",
-    "drizzle-kit": "1.0.0-beta.21",
-    "drizzle-orm": "1.0.0-beta.21",
+    "drizzle-kit": "1.0.0-rc.6",
+    "drizzle-orm": "1.0.0-rc.6",
     "typescript": "^6.0.2",
     "ulid": "^3.0.2"
   }

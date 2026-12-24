@@ -1,51 +1,29 @@
 // Worker-level database client, auth, and session helpers.
 //
-// getDb() creates a drizzle-orm/sqlite-proxy client bound to env.DB.
-// Uses sqlite-proxy instead of drizzle-orm/d1 to avoid the batch findFirst
-// crash (drizzle-team/drizzle-orm#2721).
+// getDb() creates a native drizzle-orm/d1 client bound to env.DB.
 // getAuth() creates a BetterAuth instance with Google social login + device flow.
 
 import { env } from 'cloudflare:workers'
-import { drizzle } from 'drizzle-orm/sqlite-proxy'
+import { drizzle } from 'drizzle-orm/d1'
 import * as orm from 'drizzle-orm'
 import * as schema from 'db/src/schema.ts'
 import { betterAuth } from 'better-auth/minimal'
 import { deviceAuthorization, bearer, jwt } from 'better-auth/plugins'
 import { mcp } from '@better-auth/mcp'
 import { cimd } from '@better-auth/cimd'
-import { drizzleAdapter } from 'better-auth-drizzle-adapter'
+import { drizzleAdapter } from '@better-auth/drizzle-adapter/relations-v2'
 import { strataBetterAuth } from '@strada.sh/sdk/better-auth'
 import { fetchCimdOnWorkers } from './cimd-fetch.ts'
 import { mcpResourceUrl } from './mcp-resource.ts'
 import { json } from 'spiceflow'
 import { TinybirdClient, TINYBIRD_DATASOURCES } from 'strada/src/tinybird'
 
-// ── Drizzle client via D1 ───────────────────────────────────────────
+const ALLOWED_DEVICE_CLIENT_IDS = new Set(['strada-cli'])
 
-function d1ToRawRows(results: Record<string, unknown>[]) {
-  return results.map((row) => Object.keys(row).map((k) => row[k]))
-}
+// ── Drizzle client via native D1 ────────────────────────────────────
 
 export function getDb() {
-  return drizzle(
-    async (sql, params, method) => {
-      const stmt = env.DB.prepare(sql).bind(...params)
-      if (method === 'run') { await stmt.run(); return { rows: [] as any[] } }
-      const rows = await stmt.raw()
-      if (method === 'get') return { rows: rows[0] as any }
-      return { rows: rows as any[] }
-    },
-    async (queries) => {
-      const stmts = queries.map((q) => env.DB.prepare(q.sql).bind(...q.params))
-      const results = await env.DB.batch(stmts)
-      return results.map((r, i) => {
-        const rows = d1ToRawRows(r.results as Record<string, unknown>[])
-        if (queries[i]!.method === 'get') return { rows: rows[0] as any }
-        return { rows: rows as any[] }
-      })
-    },
-    { schema, relations: schema.relations },
-  )
+  return drizzle(env.DB, { relations: schema.relations })
 }
 
 // ── BetterAuth ──────────────────────────────────────────────────────
@@ -62,12 +40,12 @@ async function callAuthJson(opts: {
   return auth.handler(new Request(url, { ...opts.init, headers }))
 }
 
-export async function verifyDeviceCode(request: Request, userCode: string) {
+export async function verifyDeviceCode(request: Request, userCode: string): Promise<{ status: string } | null> {
   const url = new URL('/api/auth/device', env.BETTER_AUTH_URL)
   url.searchParams.set('user_code', userCode)
   const res = await callAuthJson({ path: `${url.pathname}${url.search}`, request })
   if (!res.ok) return null
-  return await res.json() as { status: string }
+  return await res.json()
 }
 
 export async function approveDeviceCode(request: Request, userCode: string) {
@@ -120,7 +98,7 @@ export function getAuth() {
   return betterAuth({
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    database: drizzleAdapter(db, { provider: 'sqlite' }),
+    database: drizzleAdapter(db, { provider: 'sqlite', schema }),
     session: {
       expiresIn: 60 * 60 * 24 * 365,
       updateAge: 60 * 60 * 24,
@@ -144,7 +122,10 @@ export function getAuth() {
     disabledPaths: ['/token'],
     plugins: [
       strataBetterAuth(),
-      deviceAuthorization({ verificationUri: '/device', schema: {} }),
+      deviceAuthorization({
+        verificationUri: '/device',
+        validateClient: (clientId) => ALLOWED_DEVICE_CLIENT_IDS.has(clientId),
+      }),
       bearer(),
       jwt({ disableSettingJwtHeader: true }),
       mcp({
