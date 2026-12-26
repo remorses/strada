@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+1. **AI agents can subscribe to alerts** — the MCP server at `https://strada.sh/mcp` has two event types, `issue.alert` and `health_check.changed`. A client with MCP Events support starts an agent when an error is new, spikes, or comes back, or when a URL goes down. See [MCP events](https://strada.sh/docs/mcp/events).
+
+2. **One alert per reason** — error rules alert on new issues, spikes, and regressions instead of once per cooldown. Muted and ignored issues no longer alert, a failed destination is retried for about 1 hour, and one project sends at most 10 issue alerts per hour. Downtime alerts still arrive when the telemetry database is down.
+
+3. **Slack destinations receive alerts**, as a readable message.
+
+4. **Webhook payloads changed** — every alert is now `{ id, type, timestamp, data }`, with type `issue.alert` or `health_check.changed`.
+
+5. **Existing rules** keep their threshold if it was above 1. Rules with threshold 1 now alert on new issues, spikes, and regressions.
+
 ## 0.4.1
 
 1. **`local-` slugs are reserved** — creating a project with a slug that starts with `local-` fails with a hint to use `strada projects create <slug> --local`, because the CLI routes `-p local-*` to the local server.

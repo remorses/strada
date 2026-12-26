@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.11.0
+
+1. **Error alerts work like Sentry's** — a rule sends one alert when an issue is new (`first_seen`), when it has far more errors than usual (`spike`), and when it comes back after you resolved it (`regression`). It no longer alerts on every error:
+
+   ```bash
+   strada alerts create --name 'All errors' --channel email --to ops@example.com
+   strada alerts create --name 'Frontend' --project frontend --trigger spike --trigger regression
+   ```
+
+   Muted and ignored issues never alert. See [Alerts](https://strada.sh/docs/alerts).
+
+2. **`--threshold` is optional and off by default** — add it to also alert on a fixed number of errors of one issue. `--threshold 0` turns it off:
+
+   ```bash
+   strada alerts create --name 'Payments' --project payments --threshold 10 --window 5
+   strada alerts update <id> --threshold 0
+   ```
+
+   Rules made with an older CLI always have threshold 1, so they repeat every hour. Upgrade before you create new rules.
+
+3. **`strada issues list` shows the fingerprint** of each issue, ready for `strada issues view`.
+
+4. **`strada checks view --org <name-or-id>`** — open a health check of another org. Alerts include this command, ready to paste.
+
+5. **Faster `strada dev` ingest** — many processes that export at the same time no longer wait for each other. New rows can be queried after at most 100 ms.
+
+6. **Safer `strada login`** — it slows down when the server asks for it and stops when the code expires or is denied.
+
 ## 0.10.0
 
 1. **Local projects with `strada dev`** — keep telemetry on your machine and query it with the same commands and SQL as strada.sh. No login needed:
