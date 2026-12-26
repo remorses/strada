@@ -115,6 +115,17 @@ test('a subscription that would stay silent is refused', async () => {
   await client.close()
 })
 
+test('a removed member gets no new alert', async () => {
+  const { client, events } = await connect('user-a')
+  const { cursor } = await events.subscribe({ name: 'issue.alert', delivery: 'poll' })
+  await env.DB.exec("DELETE FROM org_member WHERE user_id = 'user-a'")
+  await storeAlerts([issueAlert('a', 'secret')])
+  for (const delivery of ['poll', 'push'] as const) {
+    await expect(events.subscribe({ name: 'issue.alert', cursor, delivery })).rejects.toThrow(/You belong to no org/)
+  }
+  await client.close()
+})
+
 test('tools work for new and old protocol versions', async () => {
   for (const mode of ['auto', 'legacy'] as const) {
     const client = new Client({ name: 'test', version: '1.0.0' }, { versionNegotiation: { mode } })

@@ -93,7 +93,7 @@ events.registerEvent('health_check.changed', {
   check: (ctx, args, cursor) => readAlerts({ ctx, args, cursor, reasons: CHECK_CHANGES, assertCovered: assertHealthCheck }),
 })
 
-/** Orgs and projects the subscriber can read, narrowed by its arguments. Runs on every check, so lost access ends the subscription. */
+/** Orgs and projects the subscriber can read, narrowed by its arguments. Runs before alerts are read, so lost access ends the subscription at the next alert. */
 async function resolveScope(ctx: { principal: string | null }, args: z.output<typeof scopeSchema>) {
   if (!ctx.principal) throw new EventsError('forbidden', 'Sign in to subscribe')
   const db = getDb()
@@ -136,7 +136,6 @@ async function readAlerts({ ctx, args, cursor, reasons, service, assertCovered }
   /** Refuses a new subscription that would stay silent. Resuming is always allowed: missed events may be waiting. */
   assertCovered: (scope: Scope) => Promise<void>
 }): Promise<EventResult<any>> {
-  const scope = await resolveScope(ctx, args)
   const db = getDb()
   // Read before the rows: a row stored in between is returned now or after this cursor.
   // Two subqueries: SQLite scans the whole table for min and max in one SELECT.
@@ -146,6 +145,10 @@ async function readAlerts({ ctx, args, cursor, reasons, service, assertCovered }
       (SELECT max(${schema.alertEvent.id}) FROM ${schema.alertEvent}) AS newest
   `)
   const newest = stored?.newest ?? 0
+  // Every open subscription asks each minute and most find nothing new, so stop after this one query.
+  if (cursor === String(newest)) return { events: [], cursor, nextPollMs: CHECK_INTERVAL_MS }
+
+  const scope = await resolveScope(ctx, args)
   const after = Number(cursor)
   if (cursor === null || !Number.isSafeInteger(after)) {
     if (cursor === null) await assertCovered(scope)
