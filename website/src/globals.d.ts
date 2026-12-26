@@ -27,7 +27,7 @@ declare module '*.sql?raw' {
 declare namespace Cloudflare {
   interface Env {
     TEST_MIGRATIONS: D1Migration[]
-    HEALTH_CHECK_WORKFLOW: Workflow
+    ALERT_WORKFLOW: Workflow
   }
 }
 

@@ -1,31 +1,14 @@
-// Email template generation for error alerts.
+// Email templates for alerts.
 // Uses React JSX rendered to static HTML with inline styles for reliable
 // rendering across Gmail, Outlook, Apple Mail.
 // Untrusted fields are auto-escaped by React's JSX.
 
 import { renderToStaticMarkup } from 'spiceflow/federation'
-
-export interface ErrorAlertData {
-  projectSlug: string
-  orgName: string
-  fingerprintHash: string
-  exceptionType: string
-  exceptionMessage: string
-  exceptionStacktrace: string
-  errorCount: number
-  windowMinutes: number
-  firstSeen: string
-  serviceName?: string
-  usersImpacted?: number
-}
+import type { AlertDetails } from 'db/src/schema.ts'
+import { alertTitle, investigateCommand, type Alert } from './alert-core.ts'
 
 const mono = "Consolas, 'Courier New', Monaco, Menlo, monospace"
 const sans = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-
-function truncate(s: string, max: number): string {
-  if (s.length <= max) return s
-  return s.slice(0, max - 1) + '\u2026'
-}
 
 function trimStacktrace(s: string, maxLines = 20): string {
   if (!s) return ''
@@ -34,12 +17,8 @@ function trimStacktrace(s: string, maxLines = 20): string {
   return lines.slice(0, maxLines).join('\n') + `\n... ${lines.length - maxLines} more lines`
 }
 
-function formatFirstSeen(raw: string): string {
-  const match = raw.match(/(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})/)
-  if (match) return `${match[1]} ${match[2]}`
-  const isoMatch = raw.match(/(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/)
-  if (isoMatch) return `${isoMatch[1]} ${isoMatch[2]}`
-  return raw
+function formatTime(ms: number): string {
+  return `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
 // ── Shared components ──────────────────────────────────────────
@@ -126,55 +105,66 @@ function EmailShell({ children }: { children: React.ReactNode }) {
 
 // ── Alert email ────────────────────────────────────────────────
 
-function AlertEmail({ data }: { data: ErrorAlertData }) {
-  const type = data.exceptionType || 'Error'
-  const message = data.exceptionMessage || '(no message)'
-  const stacktrace = trimStacktrace(data.exceptionStacktrace)
-  const firstSeen = formatFirstSeen(data.firstSeen)
-
+function AlertEmail({ alert }: { alert: Alert }) {
+  const { details } = alert
   return (
     <EmailShell>
-      <h2 style={{ fontWeight: 600, margin: '0 0 8px 0' }}>{type}</h2>
-      <p style={{ margin: '12px 0' }}>{message}</p>
+      <h2 style={{ fontWeight: 600, margin: '0 0 8px 0' }}>{alertTitle(alert)}</h2>
+      {details.type === 'issue' && <p style={{ margin: '12px 0' }}>{details.exceptionMessage || '(no message)'}</p>}
+      {details.type === 'health_check' && (
+        <p style={{ margin: '12px 0' }}>
+          <Code>{details.method}</Code> <Code>{details.url}</Code>
+        </p>
+      )}
+      {details.type === 'many_issues' && (
+        <p style={{ margin: '12px 0' }}>This project raised many alerts in the last hour, so these issues were not sent one by one.</p>
+      )}
 
       <Hr />
 
-      <p style={{ margin: '12px 0' }}>
-        <strong>{data.errorCount}</strong> errors in the last <strong>{data.windowMinutes} minutes</strong>
-      </p>
-
       <ul style={{ margin: '8px 0', paddingLeft: 20, lineHeight: 1.8 }}>
-        <li><strong>Org:</strong> {data.orgName}</li>
-        <li><strong>Project:</strong> {data.projectSlug}</li>
-        {data.serviceName && <li><strong>Service:</strong> {data.serviceName}</li>}
-        {(data.usersImpacted ?? 0) > 0 && <li><strong>Users impacted:</strong> {data.usersImpacted}</li>}
-        <li><strong>Fingerprint:</strong> <Code>{data.fingerprintHash}</Code></li>
-        <li><strong>First seen:</strong> {firstSeen}</li>
+        {alertFields(details).map(([label, value]) => (
+          <li key={label}><strong>{label}:</strong> {value}</li>
+        ))}
+        <li><strong>Project:</strong> {alert.projectSlug}</li>
+        {alert.fingerprintHash && <li><strong>Fingerprint:</strong> <Code>{alert.fingerprintHash}</Code></li>}
       </ul>
 
-      {stacktrace && (
+      {details.type === 'issue' && details.exceptionStacktrace && (
         <>
           <Hr />
           <p style={{ margin: '12px 0' }}><strong>Stacktrace</strong></p>
-          <Pre>{stacktrace}</Pre>
+          <Pre>{trimStacktrace(details.exceptionStacktrace)}</Pre>
         </>
       )}
 
       <Hr />
 
-      <p style={{ margin: '12px 0' }}>View this issue:</p>
-      <p style={{ margin: '8px 0' }}>
-        <code className="strada-code" style={{
-          fontFamily: mono,
-          fontSize: 13,
-        }}>
-          {`strada issues view ${data.fingerprintHash} -p ${data.projectSlug}`}
-        </code>
-      </p>
+      <p style={{ margin: '12px 0' }}>Investigate:</p>
+      <p style={{ margin: '8px 0' }}><Code>{investigateCommand(alert)}</Code></p>
 
-      <Footer orgName={data.orgName} />
+      <Footer orgName={alert.orgName} />
     </EmailShell>
   )
+}
+
+function alertFields(details: AlertDetails): Array<[label: string, value: string]> {
+  if (details.type === 'many_issues') return []
+  if (details.type === 'health_check') {
+    return [
+      ['Status code', details.statusCode ? String(details.statusCode) : 'N/A'],
+      ['Latency', `${details.latencyMs}ms`],
+      ...(details.errorMessage ? [['Error', details.errorMessage] satisfies [string, string]] : []),
+      ...(details.downSince ? [['Down since', formatTime(details.downSince)] satisfies [string, string]] : []),
+    ]
+  }
+  return [
+    ['Errors', `${details.count} in the last ${details.windowMinutes} minutes`],
+    ['Usual', `${details.usualPerHour} per hour`],
+    ...(details.usersImpacted > 0 ? [['Users impacted', String(details.usersImpacted)] satisfies [string, string]] : []),
+    ...(details.service ? [['Service', details.service] satisfies [string, string]] : []),
+    ['First seen', formatTime(details.firstSeenAt)],
+  ]
 }
 
 function TestAlertEmail({ orgName }: { orgName: string }) {
@@ -189,85 +179,10 @@ function TestAlertEmail({ orgName }: { orgName: string }) {
   )
 }
 
-// ── Health check alert email ───────────────────────────────────
-
-export interface HealthCheckAlertData {
-  checkName: string
-  url: string
-  method: string
-  statusCode: number
-  latencyMs: number
-  errorMessage: string
-  consecutiveFailures: number
-  orgName: string
-  recovered?: boolean
-}
-
-function HealthCheckAlertEmail({ data }: { data: HealthCheckAlertData }) {
-  const statusLabel = data.recovered ? 'Recovered' : 'Down'
-  const statusColor = data.recovered ? '#16a34a' : '#dc2626'
-
-  return (
-    <EmailShell>
-      <h2 style={{ fontWeight: 600, margin: '0 0 8px 0' }}>
-        <span style={{ color: statusColor }}>{statusLabel}</span>: {data.checkName}
-      </h2>
-      <p style={{ margin: '12px 0' }}>
-        <Code>{data.method}</Code> <Code>{data.url}</Code>
-      </p>
-
-      <Hr />
-
-      {data.recovered ? (
-        <p style={{ margin: '12px 0' }}>
-          Health check is passing again.
-        </p>
-      ) : (
-        <p style={{ margin: '12px 0' }}>
-          <strong>{data.consecutiveFailures}</strong> consecutive failures
-        </p>
-      )}
-
-      <ul style={{ margin: '8px 0', paddingLeft: 20, lineHeight: 1.8 }}>
-        <li><strong>Status code:</strong> {data.statusCode || 'N/A'}</li>
-        <li><strong>Latency:</strong> {data.latencyMs}ms</li>
-        <li><strong>Org:</strong> {data.orgName}</li>
-        {data.errorMessage && <li><strong>Error:</strong> {data.errorMessage}</li>}
-      </ul>
-
-      <Hr />
-
-      <p style={{ margin: '12px 0' }}>View check status:</p>
-      <p style={{ margin: '8px 0' }}>
-        <code className="strada-code" style={{ fontFamily: mono, fontSize: 13 }}>
-          strada checks status
-        </code>
-      </p>
-
-      <Footer orgName={data.orgName} />
-    </EmailShell>
-  )
-}
-
 // ── Public API ─────────────────────────────────────────────────
 
-export function buildHealthCheckAlertSubject(data: HealthCheckAlertData): string {
-  const status = data.recovered ? 'Recovered' : 'Down'
-  return `[${data.orgName}] ${status}: ${data.checkName} (${truncate(data.url, 50)})`
-}
-
-export async function buildHealthCheckAlertEmailHtml(data: HealthCheckAlertData): Promise<string> {
-  return '<!DOCTYPE html>' + await renderToStaticMarkup(<HealthCheckAlertEmail data={data} />)
-}
-
-export function buildAlertSubject(data: ErrorAlertData): string {
-  const type = data.exceptionType || 'Error'
-  const msg = truncate(data.exceptionMessage || '(no message)', 60)
-  return `[${data.orgName}/${data.projectSlug}] ${type}: ${msg}`
-}
-
-export async function buildAlertEmailHtml(data: ErrorAlertData): Promise<string> {
-  return '<!DOCTYPE html>' + await renderToStaticMarkup(<AlertEmail data={data} />)
+export async function buildAlertEmailHtml(alert: Alert): Promise<string> {
+  return '<!DOCTYPE html>' + await renderToStaticMarkup(<AlertEmail alert={alert} />)
 }
 
 export async function buildTestAlertEmailHtml(orgName: string): Promise<string> {

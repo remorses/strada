@@ -14,6 +14,7 @@ import dedent from "string-dedent";
 import { bold, cyan, dim, green, red, yellow } from "./colors.ts";
 import { getApiClient } from "./api-client.ts";
 import { ensureDefaultOrg, resolveProjectId } from "./projects.ts";
+import { resolveCurrentOrg } from "./orgs.ts";
 import { printTable, timeAgo } from "./table.ts";
 
 export const checksCli = goke();
@@ -178,11 +179,12 @@ checksCli
     `,
   )
   .option("-n, --limit [count]", z.coerce.number().int().min(1).max(500).describe("Number of recent runs to show (default: 20)"))
+  .option("--org [name-or-id]", "Organization override (defaults to folder setup)")
   .option("--json", "Print raw JSON")
   .example("strada checks view 01M3BS7NRAP1WVD4DBQCM7X2T3")
   .example("strada checks view 01M3BS7NRAP1WVD4DBQCM7X2T3 -n 100")
   .action(async (id, options, { console: output, process: proc }) => {
-    const org = await ensureDefaultOrg();
+    const org = await resolveCurrentOrg({ org: options.org || undefined });
     const { safeFetch } = getApiClient();
 
     const [list, results] = await Promise.all([

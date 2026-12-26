@@ -824,7 +824,7 @@
     },
     {
       "name": "alerts_create",
-      "description": "Create an error alert rule.\n\nAlert when errors of the same fingerprint exceed a threshold within\na time window. Multiple rules per org are supported. Project-scoped\nrules override org-wide rules for the same project.\n\nOptionally pass --channel and --to to create a destination inline.\nAll existing org destinations are auto-linked to the new rule.",
+      "description": "Create an error alert rule.\n\nA rule sends one alert when an issue is new (`first_seen`), when it has far\nmore errors than usual (`spike`), and when it comes back after it was\nresolved (`regression`). Pass `--trigger` to keep only some of these.\nMuted and ignored issues never alert.\n\n`--threshold` adds a repeating alert: that many errors of one issue within\n`--window` minutes, at most once per `--cooldown`.\n\nMultiple rules per org are supported. Project-scoped rules override\norg-wide rules for the same project.\n\nPass `--channel` and `--to` to create a destination inline. All existing org\ndestinations are linked to the new rule. A rule without destinations still\nsends MCP events to subscribed agents.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -838,20 +838,33 @@
             "type": "string",
             "description": "Scope to a project (omit for all projects)"
           },
+          "trigger": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "first_seen",
+                "spike",
+                "regression"
+              ]
+            },
+            "description": "When to alert (repeatable, default: all three)"
+          },
           "threshold": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Min errors to trigger (default: 1)"
+            "description": "Also alert on this many errors of one issue within --window (default: off)"
           },
           "window": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Time window in minutes (default: 5)"
+            "description": "Threshold time window in minutes (default: 5)"
           },
           "cooldown": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Re-alert cooldown in minutes (default: 60)"
+            "description": "Minutes between two threshold alerts of one issue (default: 60)"
           },
           "channel": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -884,7 +897,7 @@
     },
     {
       "name": "alerts_update",
-      "description": "Update an error alert rule's settings.\n\nChange the threshold, window, cooldown, or name of an existing\nerror_threshold rule. Get the rule ID from `strada alerts list`.",
+      "description": "Update an error alert rule's settings.\n\nChange the triggers, threshold, window, cooldown, or name of an existing\nerror rule. `--trigger` replaces the whole list. `--threshold 0` turns the\nthreshold alert off. Get the rule ID from `strada alerts list`.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -897,20 +910,33 @@
             "type": "string",
             "description": "New rule name"
           },
+          "trigger": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "first_seen",
+                "spike",
+                "regression"
+              ]
+            },
+            "description": "When to alert (repeatable, replaces the current list)"
+          },
           "threshold": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Min errors to trigger"
+            "description": "Errors of one issue within --window that alert, 0 turns it off"
           },
           "window": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Time window in minutes"
+            "description": "Threshold time window in minutes"
           },
           "cooldown": {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
             "type": "number",
-            "description": "Re-alert cooldown in minutes"
+            "description": "Minutes between two threshold alerts of one issue"
           }
         },
         "required": [
@@ -1042,6 +1068,10 @@
             "minimum": 1,
             "maximum": 500,
             "description": "Number of recent runs to show (default: 20)"
+          },
+          "org": {
+            "type": "string",
+            "description": "Organization override (defaults to folder setup)"
           },
           "json": {
             "type": "boolean",

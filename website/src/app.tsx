@@ -38,9 +38,8 @@ import {
 } from './db.ts'
 import { handleMcpRequest } from './mcp.ts'
 import { mcpClientMetadataDocument, mcpResourceUrl } from './mcp-resource.ts'
-import { checkAlerts } from './alert-check.ts'
-import { dispatchHealthChecks } from './health-check-dispatch.ts'
-export { HealthCheckWorkflow } from './health-check-workflow.ts'
+import type { AlertWorkflowParams } from './alert-workflow.ts'
+export { AlertWorkflow } from './alert-workflow.ts'
 import { cn } from './lib/utils.ts'
 import { app as holocronApp } from '@holocron.so/vite/app'
 import { CodeBlock } from '@holocron.so/vite/mdx'
@@ -801,10 +800,10 @@ declare module 'spiceflow/react' {
 
 export default {
   fetch: handleFetch,
-  async scheduled(controller: ScheduledController, _env: Env, ctx: ExecutionContext) {
-    ctx.waitUntil(Promise.all([
-      checkAlerts(),
-      dispatchHealthChecks(controller.scheduledTime),
-    ]))
+  // TODO: use `schedules` on the Workflow once wrangler is upgraded. 4.96 sends a format Cloudflare rejects.
+  // https://developers.cloudflare.com/workflows/build/trigger-workflows/
+  async scheduled({ scheduledTime }: ScheduledController) {
+    // The id makes a repeated cron event fail instead of alerting twice.
+    await env.ALERT_WORKFLOW.create({ id: `alerts-${scheduledTime}`, params: { tick: scheduledTime } satisfies AlertWorkflowParams })
   },
 } satisfies ExportedHandler<Env>

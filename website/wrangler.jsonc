@@ -2,7 +2,8 @@
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "strada-website",
   "compatibility_date": "2026-04-14",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // enable_request_signal: MCP event streams must notice when a client disconnects.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "enable_request_signal"],
   "main": "spiceflow/cloudflare-entrypoint",
   "placement": { "mode": "smart" },
   "observability": {
@@ -22,9 +23,9 @@
   },
   "workflows": [
     {
-      "name": "health-check-workflow",
-      "binding": "HEALTH_CHECK_WORKFLOW",
-      "class_name": "HealthCheckWorkflow"
+      "name": "strada-alerts",
+      "binding": "ALERT_WORKFLOW",
+      "class_name": "AlertWorkflow"
     },
   ],
   "vars": {
@@ -61,9 +62,9 @@
       },
       "workflows": [
         {
-          "name": "health-check-workflow-preview",
-          "binding": "HEALTH_CHECK_WORKFLOW",
-          "class_name": "HealthCheckWorkflow"
+          "name": "strada-alerts-preview",
+          "binding": "ALERT_WORKFLOW",
+          "class_name": "AlertWorkflow"
         },
       ],
       "limits": {

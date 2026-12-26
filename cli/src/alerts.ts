@@ -1,4 +1,5 @@
 // Alert rule CRUD commands. Create, list, update, delete error alert rules.
+// The website cron decides when a rule fires (website/src/alert-core.ts).
 // Multiple rules per org are supported. Project-scoped rules override
 // org-wide rules for the same project (dedup handled by the cron).
 //
@@ -16,6 +17,8 @@ import { printTable } from "./table.ts";
 
 export const alertsCli = goke();
 
+const TRIGGERS = ["first_seen", "spike", "regression"] as const;
+
 // ── alerts create ────────────────────────────────────────────────
 
 alertsCli
@@ -24,20 +27,32 @@ alertsCli
     dedent`
       Create an error alert rule.
 
-      Alert when errors of the same fingerprint exceed a threshold within
-      a time window. Multiple rules per org are supported. Project-scoped
-      rules override org-wide rules for the same project.
+      A rule sends one alert when an issue is new (\`first_seen\`), when it has far
+      more errors than usual (\`spike\`), and when it comes back after it was
+      resolved (\`regression\`). Pass \`--trigger\` to keep only some of these.
+      Muted and ignored issues never alert.
 
-      Optionally pass --channel and --to to create a destination inline.
-      All existing org destinations are auto-linked to the new rule.
+      \`--threshold\` adds a repeating alert: that many errors of one issue within
+      \`--window\` minutes, at most once per \`--cooldown\`.
+
+      Multiple rules per org are supported. Project-scoped rules override
+      org-wide rules for the same project.
+
+      Pass \`--channel\` and \`--to\` to create a destination inline. All existing org
+      destinations are linked to the new rule. A rule without destinations still
+      sends MCP events to subscribed agents.
     `,
   )
+  .example("strada alerts create --name 'All errors' --channel email --to ops@example.com")
+  .example("strada alerts create --name 'Frontend' --project frontend --trigger spike --trigger regression")
+  .example("strada alerts create --name 'Payments' --project payments --threshold 10 --window 5")
   .option("--name <name>", z.string().describe("Rule name"))
   .required()
   .option("--project [slug]", z.string().describe("Scope to a project (omit for all projects)"))
-  .option("--threshold [count]", z.coerce.number().describe("Min errors to trigger (default: 1)"))
-  .option("--window [minutes]", z.coerce.number().describe("Time window in minutes (default: 5)"))
-  .option("--cooldown [minutes]", z.coerce.number().describe("Re-alert cooldown in minutes (default: 60)"))
+  .option("--trigger [reason]", z.array(z.enum(TRIGGERS)).describe("When to alert (repeatable, default: all three)"))
+  .option("--threshold [count]", z.coerce.number().describe("Also alert on this many errors of one issue within --window (default: off)"))
+  .option("--window [minutes]", z.coerce.number().describe("Threshold time window in minutes (default: 5)"))
+  .option("--cooldown [minutes]", z.coerce.number().describe("Minutes between two threshold alerts of one issue (default: 60)"))
   .option("--channel [type]", z.enum(["email", "webhook", "slack"]).describe("Create a destination inline"))
   .option("--to [destination]", z.string().describe("Email address or webhook URL"))
   .action(async (options, { console: output, process: proc }) => {
@@ -67,7 +82,8 @@ alertsCli
     const body = {
       name: options.name,
       projectId,
-      errorThreshold: options.threshold ?? 1,
+      triggers: options.trigger,
+      errorThreshold: options.threshold ?? null,
       errorWindowMinutes: options.window ?? 5,
       cooldownMinutes: options.cooldown ?? 60,
       ...(options.channel && options.to
@@ -147,17 +163,17 @@ alertsCli
         columns: [
           { key: "name", label: "NAME", color: bold },
           { key: "project", label: "PROJECT" },
+          { key: "triggers", label: "ALERTS ON" },
           { key: "threshold", label: "THRESHOLD" },
-          { key: "window", label: "WINDOW" },
-          { key: "cooldown", label: "COOLDOWN" },
           { key: "id", label: "ID", color: dim },
         ],
         rows: errorRules.map((r: any) => ({
           name: r.name,
           project: r.projectSlug ?? dim("all"),
-          threshold: String(r.errorThreshold ?? 1),
-          window: `${r.errorWindowMinutes ?? 5}m`,
-          cooldown: `${r.cooldownMinutes ?? 60}m`,
+          triggers: r.triggers.join(", "),
+          threshold: r.errorThreshold == null
+            ? dim("off")
+            : `${r.errorThreshold} in ${r.errorWindowMinutes ?? 5}m, every ${r.cooldownMinutes}m`,
           id: r.id,
         })),
       });
@@ -208,26 +224,30 @@ alertsCli
     dedent`
       Update an error alert rule's settings.
 
-      Change the threshold, window, cooldown, or name of an existing
-      error_threshold rule. Get the rule ID from \`strada alerts list\`.
+      Change the triggers, threshold, window, cooldown, or name of an existing
+      error rule. \`--trigger\` replaces the whole list. \`--threshold 0\` turns the
+      threshold alert off. Get the rule ID from \`strada alerts list\`.
     `,
   )
+  .example("strada alerts update <id> --trigger first_seen --trigger spike --trigger regression --threshold 0")
   .option("--name [name]", z.string().describe("New rule name"))
-  .option("--threshold [count]", z.coerce.number().describe("Min errors to trigger"))
-  .option("--window [minutes]", z.coerce.number().describe("Time window in minutes"))
-  .option("--cooldown [minutes]", z.coerce.number().describe("Re-alert cooldown in minutes"))
+  .option("--trigger [reason]", z.array(z.enum(TRIGGERS)).describe("When to alert (repeatable, replaces the current list)"))
+  .option("--threshold [count]", z.coerce.number().describe("Errors of one issue within --window that alert, 0 turns it off"))
+  .option("--window [minutes]", z.coerce.number().describe("Threshold time window in minutes"))
+  .option("--cooldown [minutes]", z.coerce.number().describe("Minutes between two threshold alerts of one issue"))
   .action(async (id, options, { console: output }) => {
     const org = await ensureDefaultOrg();
     const { safeFetch } = getApiClient();
 
     const body: Record<string, unknown> = {};
     if (options.name != null) body.name = options.name;
-    if (options.threshold != null) body.errorThreshold = options.threshold;
+    if (options.trigger != null) body.triggers = options.trigger;
+    if (options.threshold != null) body.errorThreshold = options.threshold || null;
     if (options.window != null) body.errorWindowMinutes = options.window;
     if (options.cooldown != null) body.cooldownMinutes = options.cooldown;
 
     if (Object.keys(body).length === 0) {
-      output.log(dim("Nothing to update. Pass --threshold, --window, --cooldown, or --name."));
+      output.log(dim("Nothing to update. Pass --trigger, --threshold, --window, --cooldown, or --name."));
       return;
     }
 

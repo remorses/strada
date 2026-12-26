@@ -12,8 +12,9 @@ prompt: |
 
 Update an error alert rule's settings.
 
-Change the threshold, window, cooldown, or name of an existing
-error_threshold rule. Get the rule ID from `strada alerts list`.
+Change the triggers, threshold, window, cooldown, or name of an existing
+error rule. `--trigger` replaces the whole list. `--threshold 0` turns the
+threshold alert off. Get the rule ID from `strada alerts list`.
 
 ## Usage
 
@@ -32,9 +33,10 @@ strada alerts update <id>
 | Option | Default | Description |
 |--------|---------|-------------|
 | `--name [name]` | - | New rule name |
-| `--threshold [count]` | - | Min errors to trigger |
-| `--window [minutes]` | - | Time window in minutes |
-| `--cooldown [minutes]` | - | Re-alert cooldown in minutes |
+| `--trigger [reason]` | - | When to alert (repeatable, replaces the current list) |
+| `--threshold [count]` | - | Errors of one issue within --window that alert, 0 turns it off |
+| `--window [minutes]` | - | Threshold time window in minutes |
+| `--cooldown [minutes]` | - | Minutes between two threshold alerts of one issue |
 
 ## Global Options
 
@@ -42,3 +44,9 @@ strada alerts update <id>
 |--------|---------|-------------|
 | `-h, --help` | - | Display this message |
 | `-v, --version` | - | Display version number |
+
+## Examples
+
+```sh
+strada alerts update <id> --trigger first_seen --trigger spike --trigger regression --threshold 0
+```

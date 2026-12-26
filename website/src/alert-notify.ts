@@ -1,144 +1,119 @@
-// Shared notification dispatch for both error alerts and health check alerts.
-// Extracted from alert-check.ts so both the error alert cron and the health
-// check workflow can send notifications through the same destinations.
+// Turns stored alerts into messages: email, webhook and Slack. MCP events read the same rows (mcp-events.ts).
 
 import { env } from 'cloudflare:workers'
+import type * as schema from 'db/src/schema.ts'
 import { getLogger } from '@strada.sh/sdk'
-import {
-  buildAlertSubject,
-  buildAlertEmailHtml,
-  buildHealthCheckAlertSubject,
-  buildHealthCheckAlertEmailHtml,
-  type ErrorAlertData,
-  type HealthCheckAlertData,
-} from './alert-email.tsx'
+import { alertData, alertTitle, investigateCommand, type Alert } from './alert-core.ts'
+import { buildAlertEmailHtml, buildTestAlertEmailHtml } from './alert-email.tsx'
+import { getDb } from './db.ts'
 
 const logger = getLogger('alert-notify')
 
-export type { ErrorAlertData, HealthCheckAlertData }
+const WEBHOOK_TIMEOUT_MS = 10_000
 
-interface Destination {
-  channel: string
+export interface Destination {
+  channel: 'email' | 'webhook' | 'slack'
   destination: string
 }
 
-/** Returns true if the notification was delivered, false on failure or unsupported channel. */
-export async function sendErrorNotification(
-  dest: Destination,
-  data: ErrorAlertData,
-): Promise<boolean> {
-  if (dest.channel === 'email') {
-    const subject = buildAlertSubject(data)
-    const html = await buildAlertEmailHtml(data)
-    return sendEmail(dest.destination, subject, html)
-  }
-
-  if (dest.channel === 'webhook') {
-    return sendWebhook(dest.destination, {
-      type: 'error_alert',
-      project: data.projectSlug,
-      org: data.orgName,
-      fingerprintHash: data.fingerprintHash,
-      exceptionType: data.exceptionType,
-      exceptionMessage: data.exceptionMessage,
-      errorCount: data.errorCount,
-      windowMinutes: data.windowMinutes,
-      firstSeen: data.firstSeen,
-      serviceName: data.serviceName,
-    })
-  }
-
-  logger.warn({ message: 'unsupported alert channel, skipping', channel: dest.channel, destination: dest.destination })
-  return false
+/** One alert in the format of every channel. */
+interface AlertMessage {
+  subject: string
+  html: () => Promise<string>
+  text: string
+  json: Record<string, unknown>
 }
 
-/** Returns true if the notification was delivered, false on failure or unsupported channel. */
-export async function sendHealthCheckNotification(
-  dest: Destination,
-  data: HealthCheckAlertData,
-): Promise<boolean> {
-  if (dest.channel === 'email') {
-    const subject = buildHealthCheckAlertSubject(data)
-    const html = await buildHealthCheckAlertEmailHtml(data)
-    return sendEmail(dest.destination, subject, html)
-  }
-
-  if (dest.channel === 'webhook') {
-    return sendWebhook(dest.destination, {
-      type: data.recovered ? 'health_check_recovery' : 'health_check_alert',
-      check: {
-        name: data.checkName,
-        url: data.url,
-        method: data.method,
-      },
-      result: {
-        statusCode: data.statusCode,
-        latencyMs: data.latencyMs,
-        errorMessage: data.errorMessage,
-        consecutiveFailures: data.consecutiveFailures,
-      },
-      org: data.orgName,
-    })
-  }
-
-  logger.warn({ message: 'unsupported alert channel, skipping', channel: dest.channel, destination: dest.destination })
-  return false
+/** One alert for one destination. */
+export interface Delivery {
+  alertId: number
+  destinationId: string
 }
 
-/** Dispatch notifications to all destinations, return true if at least one delivered. */
-export async function dispatchToDestinations(
-  destinations: Destination[],
-  sendFn: (dest: Destination) => Promise<boolean>,
-): Promise<boolean> {
-  const results = await Promise.allSettled(
-    destinations.map((dest) => sendFn(dest)),
-  )
-  let anyDelivered = false
-  for (const result of results) {
-    if (result.status === 'rejected') {
-      logger.error({ message: 'notification dispatch rejected', error: String(result.reason) })
-    } else if (result.value) {
-      anyDelivered = true
-    }
-  }
-  return anyDelivered
+/** Who must receive the alerts that rules of this type raised in this tick. */
+export async function listDeliveries({ orgId, type, tick }: { orgId: string; type: typeof schema.alertRule.$inferSelect['type']; tick: number }): Promise<Delivery[]> {
+  const alerts = await getDb().query.alertEvent.findMany({
+    columns: { id: true },
+    where: { orgId, createdAt: tick, suppressed: false, rule: { type } },
+    with: { rule: { with: { destinations: true } } },
+    orderBy: { id: 'asc' },
+  })
+  return alerts.flatMap(({ id, rule }) => (rule?.destinations ?? []).map((destination) => ({ alertId: id, destinationId: destination.id })))
 }
 
-// ── Internal helpers ─────────────────────────────────────────────
+/** Throws when the destination did not accept the alert. */
+export async function deliverAlert({ alertId, destinationId }: Delivery): Promise<void> {
+  const db = getDb()
+  const [alert, destination] = await Promise.all([
+    db.query.alertEvent.findFirst({ where: { id: alertId }, with: { org: true, project: true } }),
+    db.query.alertDestination.findFirst({ where: { id: destinationId } }),
+  ])
+  // Deleted while waiting for a retry.
+  if (!alert || !destination) return
+  await sendMessage(destination, buildMessage(toAlert(alert)))
+}
 
-async function sendEmail(to: string, subject: string, html: string): Promise<boolean> {
+export function toAlert(row: typeof schema.alertEvent.$inferSelect & { org: { name: string }; project: { slug: string } }): Alert {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    orgName: row.org.name,
+    projectSlug: row.project.slug,
+    reason: row.reason,
+    fingerprintHash: row.fingerprintHash,
+    details: row.details,
+    createdAt: row.createdAt,
+  }
+}
+
+function buildMessage(alert: Alert): AlertMessage {
+  const { details } = alert
+  const errorMessage = details.type === 'issue' ? details.exceptionMessage : ''
+  const title = `[${alert.orgName}/${alert.projectSlug}] ${alertTitle(alert)}`
+  return {
+    subject: [title, errorMessage.replace(/\s+/g, ' ').slice(0, 60)].filter(Boolean).join(' · '),
+    html: () => buildAlertEmailHtml(alert),
+    text: [`*${title}*`, errorMessage.slice(0, 500), `\`${investigateCommand(alert)}\``].filter(Boolean).join('\n'),
+    json: {
+      id: String(alert.id),
+      type: details.type === 'health_check' ? 'health_check.changed' : 'issue.alert',
+      timestamp: new Date(alert.createdAt).toISOString(),
+      data: { ...alertData(alert), ...(details.type === 'issue' && { exceptionMessage: errorMessage }) },
+    },
+  }
+}
+
+export async function sendTestAlert({ destination, orgName }: { destination: Destination; orgName: string }): Promise<boolean> {
   try {
-    logger.info({ message: 'sending alert email', to, subject })
+    await sendMessage(destination, {
+      subject: '[Strada] Test alert',
+      html: () => buildTestAlertEmailHtml(orgName),
+      text: `Test alert from Strada for ${orgName}`,
+      json: { type: 'test', timestamp: new Date().toISOString(), data: { org: orgName } },
+    })
+    return true
+  } catch (err) {
+    logger.error({ message: 'test alert failed', channel: destination.channel, error: String(err) })
+    return false
+  }
+}
+
+async function sendMessage({ channel, destination }: Destination, message: AlertMessage): Promise<void> {
+  if (channel === 'email') {
     await env.EMAIL.send({
       from: { email: 'alerts@updates.strada.sh', name: 'Strada' },
-      to,
-      subject,
-      html,
+      to: destination,
+      subject: message.subject,
+      html: await message.html(),
     })
-    logger.info({ message: 'alert email sent', to })
-    return true
-  } catch (err) {
-    logger.error({ message: 'failed to send alert email', to, error: String(err) })
-    return false
-  }
-}
-
-async function sendWebhook(url: string, payload: Record<string, unknown>): Promise<boolean> {
-  try {
-    logger.info({ message: 'sending webhook', destination: url })
-    const res = await fetch(url, {
+  } else {
+    const res = await fetch(destination, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(channel === 'slack' ? { text: message.text } : message.json),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     })
-    if (!res.ok) {
-      const body = await res.text().catch(() => '')
-      logger.error({ message: 'webhook returned non-2xx', destination: url, status: res.status, body: body.slice(0, 500) })
-      return false
-    }
-    return true
-  } catch (err) {
-    logger.error({ message: 'failed to send webhook', destination: url, error: String(err) })
-    return false
+    if (!res.ok) throw new Error(`status ${res.status}: ${(await res.text()).slice(0, 500)}`)
   }
+  logger.info({ message: 'alert sent', channel, subject: message.subject })
 }

@@ -329,16 +329,14 @@ export const orgToken = s.sqliteTable(
 //   (what to watch)        (N:M link)           (where to send)
 //
 // RULES define what triggers an alert. Each rule has a `type`:
-//   - error_threshold: fires when >= N errors of the same fingerprint
-//     occur within a time window. The cron in alert-check.ts queries
-//     ClickHouse otel_errors every 5 minutes.
+//   - error_threshold: fires on issue changes (see `triggers`) and optionally
+//     on a fixed number of errors. Read from ClickHouse otel_errors.
 //   - health_check: fires when a URL fails consecutive checks.
 //     check_* fields define the URL, method, timeout, expected status range,
 //     and failure threshold. Check results go to ClickHouse otel_health_checks.
-//     All mutable state (lastCheckedAt, lastAlertStatus, firstFailedAt,
-//     disabledReason) lives in D1 on this table. No ClickHouse config table.
-//     A Cloudflare Workflow (HealthCheckWorkflow) runs the checks, with
-//     each tenant org as a separate durable step.
+//
+// One Cloudflare Workflow (website/src/alert-workflow.ts) runs both every
+// 5 minutes. What was already alerted is read from alert_event.
 //
 // DESTINATIONS define where alerts are sent. They are org-scoped so
 // one destination (e.g. a Slack webhook for #incidents) can be reused
@@ -350,6 +348,46 @@ export const orgToken = s.sqliteTable(
 // Type-specific fields are prefixed with their type so they're easy to
 // distinguish: error_threshold, error_window_minutes on rules.
 // Shared fields like cooldown_minutes are unprefixed.
+
+/** Issue changes an error rule can alert on. */
+export const ISSUE_TRIGGERS = ["first_seen", "spike", "regression"] as const;
+export type IssueTrigger = (typeof ISSUE_TRIGGERS)[number];
+
+/** `many_issues` replaces single alerts when a project hits its hourly alert limit. */
+export const ISSUE_ALERT_REASONS = [...ISSUE_TRIGGERS, "threshold", "many_issues"] as const;
+export type IssueAlertReason = (typeof ISSUE_ALERT_REASONS)[number];
+export const CHECK_ALERT_REASONS = ["down", "still_down", "auto_disabled", "recovered"] as const;
+export type CheckAlertReason = (typeof CHECK_ALERT_REASONS)[number];
+export type AlertReason = IssueAlertReason | CheckAlertReason;
+
+/** What an alert says. Emails, webhooks and MCP events all render from this. Error text comes from telemetry, so it is untrusted. */
+export type AlertDetails =
+  | {
+      type: "issue";
+      service: string;
+      exceptionType: string;
+      exceptionMessage: string;
+      exceptionStacktrace: string;
+      /** Errors in the last `windowMinutes`. */
+      count: number;
+      windowMinutes: number;
+      /** Average errors per hour over the last 7 days, without the last hour. */
+      usualPerHour: number;
+      usersImpacted: number;
+      firstSeenAt: number;
+    }
+  | { type: "many_issues"; issueCount: number }
+  | {
+      type: "health_check";
+      checkId: string;
+      checkName: string;
+      url: string;
+      method: string;
+      statusCode: number;
+      latencyMs: number;
+      errorMessage: string;
+      downSince: number | null;
+    };
 
 export const alertRule = s.sqliteTable(
   "alert_rule",
@@ -376,23 +414,27 @@ export const alertRule = s.sqliteTable(
     enabled: s.integer("enabled", { mode: "boolean" }).notNull().default(true),
     // Minutes to wait before re-alerting the same rule. Shared across all types.
     cooldownMinutes: s.integer("cooldown_minutes").notNull().default(60),
-    // Last time this rule fired an alert. Used by health_check rules for dedup
-    // (error_threshold rules track cooldown per-fingerprint in otel_issue_state).
-    lastAlertedAt: epochMs("last_alerted_at"),
 
     // ── error_threshold fields (null when type != 'error_threshold') ──
-    // Alert when >= errorThreshold errors of the same fingerprint occur
-    // within errorWindowMinutes. Checked by the cron every 5 minutes.
+    // Which issue changes alert. Decided by classifyIssue() in website/src/alert-core.ts.
+    triggers: s
+      .text("triggers", { mode: "json" })
+      .$type<IssueTrigger[]>()
+      .notNull()
+      .default([...ISSUE_TRIGGERS]),
+    // Optional extra alert: >= errorThreshold errors of the same fingerprint
+    // within errorWindowMinutes, repeated every cooldownMinutes. Null = off.
     errorThreshold: s.integer("error_threshold"),
     errorWindowMinutes: s.integer("error_window_minutes"),
 
     // ── health_check runtime state (null when type != 'health_check') ──
-    // ── health_check runtime state (null when type != 'health_check') ──
-    // All mutable state lives in D1. No ClickHouse config table.
-    // Scheduling is stateless: cronMatches() evaluates the cron against
-    // the current UTC time each tick. No lastCheckedAt needed.
-    checkLastAlertStatus: s.text("check_last_alert_status", { enum: ["ok", "alerting", ""] }).default(""),
+    // Failures in a row, and when they started. In D1, so downtime alerts work
+    // while the telemetry database is down. Whether the check is alerting comes
+    // from its last alert_event.
+    checkFailureCount: s.integer("check_failure_count").notNull().default(0),
     checkFirstFailedAt: epochMs("check_first_failed_at"),
+    // Tick of the last run, so a retried workflow step does not count a failure twice.
+    checkLastCheckedAt: epochMs("check_last_checked_at"),
     checkDisabledReason: s.text("check_disabled_reason", { enum: ["auto", "manual", ""] }).default(""),
 
     // ── health_check fields (null when type != 'health_check') ──
@@ -474,6 +516,44 @@ export const alertRuleDestination = s.sqliteTable(
     s
       .index("alert_rule_destination_destination_id_idx")
       .on(table.destinationId),
+  ],
+);
+
+// Every alert Strada raised. Email, webhook and Slack messages are sent from
+// these rows, and MCP events read them by id. Rows are deleted after 30 days.
+export const alertEvent = s.sqliteTable(
+  "alert_event",
+  {
+    // Autoincrement, not a ULID: ids follow commit order, so MCP cursors never skip a row.
+    id: s.integer("id").primaryKey({ autoIncrement: true }),
+    orgId: s
+      .text("org_id")
+      .notNull()
+      .references(() => org.id, { onDelete: "cascade" }),
+    projectId: s
+      .text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    // Rule that raised the alert. Its destinations receive the message.
+    ruleId: s
+      .text("rule_id")
+      .references(() => alertRule.id, { onDelete: "set null" }),
+    reason: s.text("reason").$type<AlertReason>().notNull(),
+    // Null for health checks and many_issues.
+    fingerprintHash: s.text("fingerprint_hash"),
+    details: s.text("details", { mode: "json" }).$type<AlertDetails>().notNull(),
+    // Over the hourly limit: sent to nobody. Kept so the issue does not alert again as new.
+    suppressed: s.integer("suppressed", { mode: "boolean" }).notNull().default(false),
+    // Time of the workflow tick that raised it, the same for all alerts of a tick.
+    createdAt: epochMs("created_at").notNull(),
+  },
+  (table) => [
+    s.index("alert_event_org_id_idx").on(table.orgId),
+    s
+      .index("alert_event_project_id_fingerprint_hash_idx")
+      .on(table.projectId, table.fingerprintHash),
+    s.index("alert_event_created_at_idx").on(table.createdAt),
+    s.index("alert_event_rule_id_idx").on(table.ruleId),
   ],
 );
 
@@ -781,6 +861,7 @@ export const relations = orm.defineRelations(
     alertRule,
     alertDestination,
     alertRuleDestination,
+    alertEvent,
   },
   (r) => ({
     user: {
@@ -923,6 +1004,12 @@ export const relations = orm.defineRelations(
         from: r.alertRule.id.through(r.alertRuleDestination.ruleId),
         to: r.alertDestination.id.through(r.alertRuleDestination.destinationId),
       }),
+      alerts: r.many.alertEvent({ from: r.alertRule.id, to: r.alertEvent.ruleId }),
+    },
+    alertEvent: {
+      org: r.one.org({ from: r.alertEvent.orgId, to: r.org.id, optional: false }),
+      project: r.one.project({ from: r.alertEvent.projectId, to: r.project.id, optional: false }),
+      rule: r.one.alertRule({ from: r.alertEvent.ruleId, to: r.alertRule.id }),
     },
     alertDestination: {
       org: r.one.org({ from: r.alertDestination.orgId, to: r.org.id }),

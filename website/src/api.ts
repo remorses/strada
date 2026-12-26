@@ -31,12 +31,15 @@ import {
 } from './db.ts'
 import {
   executeBackendQuery,
-  insertBackendRow,
   appendProjectFilterSettings,
   type DbConfig,
+  type ProjectJwtInfo,
   type QueryResult,
 } from './query-backend.ts'
-import { isValidCron } from './health-check-workflow.ts'
+import { isValidCron } from './cron.ts'
+import { isAlerting, type Deployment, type IssueState } from './alert-core.ts'
+import { NEW_ISSUE_STATE, queryDeployments, readIssueStates, writeIssueState } from './issue-state.ts'
+import { sendTestAlert } from './alert-notify.ts'
 import {
   generateSearchFilter,
   generateFilterRequestSchema,
@@ -90,6 +93,15 @@ const createOrgTokenRequestSchema = z.object({
 })
 
 const queryProjectRequestSchema = z.object({ sql: z.string().min(1) })
+
+const alertRuleSettings = {
+  triggers: z.array(z.enum(schema.ISSUE_TRIGGERS)).min(1).optional(),
+  /** Null turns the threshold alert off. */
+  errorThreshold: z.number().int().min(1).nullable().optional(),
+  errorWindowMinutes: z.number().int().min(1).max(24 * 60).optional(),
+  // Past alerts are kept for 30 days, so a longer cooldown would not hold.
+  cooldownMinutes: z.number().int().min(1).max(30 * 24 * 60).optional(),
+}
 
 const updateIssueStatusRequestSchema = z.object({
   status: z.enum(['open', 'resolved', 'muted', 'ignored']),
@@ -148,112 +160,39 @@ function detectFormat(sql: string): string | null {
   return match ? match[1]! : null
 }
 
-// ── Issue state helpers (Tinybird/ClickHouse ReplacingMergeTree) ─────
-//
-// Issue triage state (status, assignee) lives in ClickHouse via
-// ReplacingMergeTree, not in D1. D1 is a per-request SQLite database
-// on Cloudflare; it cannot handle high-RPS analytical queries and
-// adds latency to every read. ClickHouse keeps issue state co-located
-// with error data so the CLI and UI can join them in a single SQL query
-// instead of doing two round-trips (ClickHouse + D1).
-//
-// ReplacingMergeTree deduplicates by (ProjectId, FingerprintHash),
-// keeping only the row with the highest Version. Reads use argMax(col, Version) to
-// force deduplication at query time. Writes use wait=true on Tinybird
-// to guarantee read-after-write consistency (important because status
-// and assignee updates do read-before-write to preserve the other field).
-//
-// Rows use PascalCase keys matching the ClickHouse/Tinybird column names
-// directly. The Tinybird datasource's json:$ mappings also use PascalCase
-// (json:$.ProjectId, json:$.Status, etc.) so no snake→Pascal remapping
-// is needed for either backend.
-
-export interface IssueStateRow {
-  ProjectId: string
-  FingerprintHash: string
-  Status: string
-  AssigneeMemberId: string
-  ResolvedAt: string | null
-  ResolvedByMemberId: string
-  LastAlertedAt: string | null
-  /** Comma-separated deployment.id values active when the issue was resolved. Used to suppress alerts for old deployments and detect regressions in new ones. */
-  ResolvedInDeploymentIds: string
-  Version: number
-  UpdatedAt: string
+/** Changes a part of the triage state and keeps the rest. */
+async function updateIssueState({ dbConfig, project, fingerprintHash, change }: {
+  dbConfig: DbConfig
+  project: ProjectJwtInfo
+  fingerprintHash: string
+  change: Partial<IssueState>
+}): Promise<void> {
+  try {
+    const states = await readIssueStates({ dbConfig, project, fingerprints: [fingerprintHash] })
+    const state = { ...(states.get(fingerprintHash) ?? NEW_ISSUE_STATE), ...change }
+    await writeIssueState({ dbConfig, projectId: project.id, fingerprintHash, state })
+  } catch (err) {
+    logger.error({ message: 'failed to update issue state', fingerprintHash, error: String(err) })
+    throw json({ error: 'failed to update issue state' }, { status: 502 })
+  }
 }
 
-/**
- * Read current issue state for a fingerprint. Returns defaults if no row exists yet.
- * Used by both status and assignee routes to preserve the other field on partial updates.
- */
-async function readCurrentIssueState(ctx: { dbConfig: DbConfig; proj: { id: string; tinybirdJwt: string | null; tinybirdJwtDatasources: string | null }; projectId: string; fingerprintHash: string }): Promise<IssueStateRow> {
-  const { dbConfig, proj, projectId, fingerprintHash } = ctx
-  const sql = `SELECT argMax(Status, Version) AS Status, argMax(AssigneeMemberId, Version) AS AssigneeMemberId, argMax(ResolvedAt, Version) AS ResolvedAt, argMax(ResolvedByMemberId, Version) AS ResolvedByMemberId, argMax(LastAlertedAt, Version) AS LastAlertedAt, argMax(ResolvedInDeploymentIds, Version) AS ResolvedInDeploymentIds FROM otel_issue_state WHERE FingerprintHash = '${fingerprintHash}' GROUP BY FingerprintHash LIMIT 1 FORMAT JSON`
-  try {
-    const result = await executeBackendQuery({ dbConfig, project: { id: projectId, tinybirdJwt: proj.tinybirdJwt, tinybirdJwtDatasources: proj.tinybirdJwtDatasources }, sql })
-    const row = result.data?.[0]
-    if (row) {
-      return {
-        ProjectId: projectId,
-        FingerprintHash: fingerprintHash,
-        Status: (row.Status as string) || 'open',
-        AssigneeMemberId: (row.AssigneeMemberId as string) || '',
-        ResolvedAt: (row.ResolvedAt as string) || null,
-        ResolvedByMemberId: (row.ResolvedByMemberId as string) || '',
-        LastAlertedAt: (row.LastAlertedAt as string) || null,
-        ResolvedInDeploymentIds: (row.ResolvedInDeploymentIds as string) || '',
-        Version: 0,
-        UpdatedAt: '',
-      }
-    }
-  } catch {
-    // No existing state; return defaults for a new issue
-  }
+/** Errors from the deployments that are live now are not a regression later: that is old code still running. */
+async function resolvedState({ dbConfig, project, fingerprintHash, memberId }: {
+  dbConfig: DbConfig
+  project: ProjectJwtInfo
+  fingerprintHash: string
+  memberId: string
+}): Promise<Partial<IssueState>> {
+  const deployments = await queryDeployments({ dbConfig, project, fingerprints: [fingerprintHash], hours: 24 }).catch((err: unknown) => {
+    logger.error({ message: 'deployment query failed', fingerprintHash, error: String(err) })
+    return new Map<string, Deployment[]>()
+  })
   return {
-    ProjectId: projectId,
-    FingerprintHash: fingerprintHash,
-    Status: 'open',
-    AssigneeMemberId: '',
-    ResolvedAt: null,
-    ResolvedByMemberId: '',
-    LastAlertedAt: null,
-    ResolvedInDeploymentIds: '',
-    Version: 0,
-    UpdatedAt: '',
-  }
-}
-
-/**
- * Query distinct deployment.id values from recent errors for a fingerprint.
- * Returns a comma-separated string of deployment IDs, stored in otel_issue_state
- * when resolving an issue. Used later by the alert check to distinguish "old
- * deployment still erroring" (suppress) from "new deployment regression" (reopen).
- *
- * If no deployment.id is set on any error (user didn't configure it), returns ''.
- */
-async function queryActiveDeploymentIds(ctx: { dbConfig: DbConfig; proj: { id: string; tinybirdJwt: string | null; tinybirdJwtDatasources: string | null }; projectId: string; fingerprintHash: string }): Promise<string> {
-  const { dbConfig, proj, projectId, fingerprintHash } = ctx
-  const sql = `SELECT DISTINCT ResourceAttributes['deployment.id'] AS deployment_id FROM otel_errors WHERE FingerprintHash = '${fingerprintHash}' AND Timestamp >= now() - INTERVAL 24 HOUR AND ResourceAttributes['deployment.id'] != '' LIMIT 50 FORMAT JSON`
-
-  try {
-    const result = await executeBackendQuery({ dbConfig, project: { id: projectId, tinybirdJwt: proj.tinybirdJwt, tinybirdJwtDatasources: proj.tinybirdJwtDatasources }, sql })
-    const ids = (result.data ?? [])
-      .map((row) => String(row.deployment_id ?? ''))
-      .filter(Boolean)
-    return ids.join(',')
-  } catch (err) {
-    logger.error({ message: 'queryActiveDeploymentIds failed', error: String(err) })
-    return ''
-  }
-}
-
-/** Write a row to otel_issue_state via the shared insertBackendRow helper. */
-async function writeIssueState(ctx: { dbConfig: DbConfig; row: IssueStateRow }): Promise<void> {
-  try {
-    await insertBackendRow({ dbConfig: ctx.dbConfig, table: 'otel_issue_state', row: { ...ctx.row } })
-  } catch (err) {
-    logger.error({ message: 'writeIssueState failed', error: String(err) })
-    throw json({ error: 'failed to write issue state' }, { status: 500 })
+    status: 'resolved',
+    resolvedAt: Date.now(),
+    resolvedByMemberId: memberId,
+    resolvedInDeploymentIds: (deployments.get(fingerprintHash) ?? []).map((deployment) => deployment.id),
   }
 }
 
@@ -1138,49 +1077,15 @@ export const api = new Spiceflow({ tracer })
 
         const db = getDb()
         const body = await request.json()
-        const now = Date.now()
-
-        // Read current state to preserve assignee when only changing status
-        const current = await readCurrentIssueState({ dbConfig, proj, projectId: params.projectId, fingerprintHash: params.fingerprintHash })
-
-        // Resolve the current user's orgMember ID for this project's org
-        let resolvedByMemberId = current.ResolvedByMemberId
-        let resolvedInDeploymentIds = current.ResolvedInDeploymentIds
+        const target = { dbConfig, project: proj, fingerprintHash: params.fingerprintHash }
         if (body.status === 'resolved') {
           const member = await db.query.orgMember.findFirst({
             where: { orgId: proj.orgId, userId: session.userId },
           })
-          resolvedByMemberId = member?.id ?? ''
-
-          // Query the distinct deployment.id values currently producing this error.
-          // When new errors arrive with a DIFFERENT deployment.id, we know it's a
-          // regression (new deploy, same bug). Same deployment.id = old code still
-          // running, safe to suppress alerts.
-          resolvedInDeploymentIds = await queryActiveDeploymentIds({
-            dbConfig, proj, projectId: params.projectId, fingerprintHash: params.fingerprintHash,
-          })
+          await updateIssueState({ ...target, change: await resolvedState({ ...target, memberId: member?.id ?? '' }) })
         } else {
-          // Clear resolved info when moving to non-resolved status
-          resolvedByMemberId = ''
-          resolvedInDeploymentIds = ''
+          await updateIssueState({ ...target, change: { status: body.status, resolvedAt: null, resolvedByMemberId: '', resolvedInDeploymentIds: [] } })
         }
-        const resolvedAt = body.status === 'resolved' ? new Date(now).toISOString() : null
-
-        await writeIssueState({
-          dbConfig,
-          row: {
-            ProjectId: params.projectId,
-            FingerprintHash: params.fingerprintHash,
-            Status: body.status,
-            AssigneeMemberId: current.AssigneeMemberId,
-            ResolvedAt: resolvedAt,
-            ResolvedByMemberId: resolvedByMemberId,
-            LastAlertedAt: current.LastAlertedAt,
-            ResolvedInDeploymentIds: resolvedInDeploymentIds,
-            Version: now,
-            UpdatedAt: new Date(now).toISOString(),
-          },
-        })
 
         return { ok: true, status: body.status }
       },
@@ -1204,7 +1109,6 @@ export const api = new Spiceflow({ tracer })
 
         const body = await request.json()
         const db = getDb()
-        const now = Date.now()
 
         // Validate assignee member belongs to this org
         if (body.assigneeMemberId) {
@@ -1216,23 +1120,11 @@ export const api = new Spiceflow({ tracer })
           }
         }
 
-        // Read current state to preserve status when only changing assignee
-        const current = await readCurrentIssueState({ dbConfig, proj, projectId: params.projectId, fingerprintHash: params.fingerprintHash })
-
-        await writeIssueState({
+        await updateIssueState({
           dbConfig,
-          row: {
-            ProjectId: current.ProjectId,
-            FingerprintHash: current.FingerprintHash,
-            Status: current.Status,
-            AssigneeMemberId: body.assigneeMemberId ?? '',
-            ResolvedAt: current.ResolvedAt,
-            ResolvedByMemberId: current.ResolvedByMemberId,
-            LastAlertedAt: current.LastAlertedAt,
-            ResolvedInDeploymentIds: current.ResolvedInDeploymentIds,
-            Version: now,
-            UpdatedAt: new Date(now).toISOString(),
-          },
+          project: proj,
+          fingerprintHash: params.fingerprintHash,
+          change: { assigneeMemberId: body.assigneeMemberId ?? '' },
         })
 
         return { ok: true }
@@ -1265,6 +1157,7 @@ export const api = new Spiceflow({ tracer })
             enabled: r.enabled,
             projectId: r.projectId,
             projectSlug: r.project?.slug ?? null,
+            triggers: r.triggers,
             errorThreshold: r.errorThreshold,
             errorWindowMinutes: r.errorWindowMinutes,
             cooldownMinutes: r.cooldownMinutes,
@@ -1289,9 +1182,7 @@ export const api = new Spiceflow({ tracer })
       request: z.object({
         name: z.string().min(1),
         projectId: z.string().min(1).nullable().optional(),
-        errorThreshold: z.number().int().min(1).optional(),
-        errorWindowMinutes: z.number().int().min(1).optional(),
-        cooldownMinutes: z.number().int().min(1).optional(),
+        ...alertRuleSettings,
         // Optional: create a destination inline and link it
         channel: z.enum(['email', 'webhook', 'slack']).optional(),
         destination: z.string().min(1).optional(),
@@ -1328,7 +1219,8 @@ export const api = new Spiceflow({ tracer })
             type: 'error_threshold',
             name: body.name,
             projectId: body.projectId ?? null,
-            errorThreshold: body.errorThreshold ?? 1,
+            triggers: body.triggers,
+            errorThreshold: body.errorThreshold,
             errorWindowMinutes: body.errorWindowMinutes ?? 5,
             cooldownMinutes: body.cooldownMinutes ?? 60,
           })
@@ -1381,9 +1273,7 @@ export const api = new Spiceflow({ tracer })
       path: '/api/v0/orgs/:orgId/alerts/:ruleId',
       request: z.object({
         name: z.string().min(1).optional(),
-        errorThreshold: z.number().int().min(1).optional(),
-        errorWindowMinutes: z.number().int().min(1).optional(),
-        cooldownMinutes: z.number().int().min(1).optional(),
+        ...alertRuleSettings,
       }),
       async handler({ request, params }) {
         const session = await requireSession(request)
@@ -1404,7 +1294,8 @@ export const api = new Spiceflow({ tracer })
 
         const updates: Record<string, unknown> = { updatedAt: Date.now() }
         if (body.name != null) updates.name = body.name
-        if (body.errorThreshold != null) updates.errorThreshold = body.errorThreshold
+        if (body.triggers != null) updates.triggers = body.triggers
+        if (body.errorThreshold !== undefined) updates.errorThreshold = body.errorThreshold
         if (body.errorWindowMinutes != null) updates.errorWindowMinutes = body.errorWindowMinutes
         if (body.cooldownMinutes != null) updates.cooldownMinutes = body.cooldownMinutes
 
@@ -1511,33 +1402,11 @@ export const api = new Spiceflow({ tracer })
         const orgRow = await db.query.org.findFirst({ where: { id: params.orgId } })
         const orgName = orgRow?.name || 'Unknown'
 
-        const { buildTestAlertEmailHtml } = await import('./alert-email.tsx')
-        const results: Array<{ channel: string; destination: string; ok: boolean }> = []
-
-        for (const dest of destinations) {
-          try {
-            if (dest.channel === 'email') {
-              const html = await buildTestAlertEmailHtml(orgName)
-              await env.EMAIL.send({
-                from: { email: 'alerts@updates.strada.sh', name: 'Strada' },
-                to: dest.destination,
-                subject: '[Strada] Test alert',
-                html,
-              })
-              results.push({ channel: dest.channel, destination: dest.destination, ok: true })
-            } else if (dest.channel === 'webhook') {
-              const res = await fetch(dest.destination, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ type: 'test_alert', org: orgName }),
-              })
-              results.push({ channel: dest.channel, destination: dest.destination, ok: res.ok })
-            }
-          } catch (err) {
-            logger.error({ message: 'test alert failed', channel: dest.channel, destination: dest.destination, error: String(err) })
-            results.push({ channel: dest.channel, destination: dest.destination, ok: false })
-          }
-        }
+        const results = await Promise.all(destinations.map(async (destination) => ({
+          channel: destination.channel,
+          destination: destination.destination,
+          ok: await sendTestAlert({ destination, orgName }),
+        })))
 
         return { results }
       },
@@ -1556,7 +1425,7 @@ export const api = new Spiceflow({ tracer })
         const db = getDb()
         const rules = await db.query.alertRule.findMany({
           where: { orgId: params.orgId, type: 'health_check' },
-          with: { destinations: true, project: true },
+          with: { destinations: true, project: true, alerts: { orderBy: { id: 'desc' }, limit: 1 } },
         })
         const dbConfig = await db.query.database.findFirst({ where: { orgId: params.orgId } })
         const summaries = dbConfig ? await queryCheckSummaries({ dbConfig, rules }) : new Map<string, CheckSummary>()
@@ -1567,9 +1436,9 @@ export const api = new Spiceflow({ tracer })
             name: r.name,
             enabled: r.enabled,
             disabledReason: r.checkDisabledReason || null,
-            alertStatus: r.checkLastAlertStatus || null,
+            alertStatus: isAlerting({ rule: r, lastAlert: r.alerts[0] }) ? 'alerting' : null,
             firstFailedAt: r.checkFirstFailedAt,
-            lastAlertedAt: r.lastAlertedAt,
+            lastAlertedAt: r.alerts[0]?.createdAt ?? null,
             summary: summaries.get(r.id) ?? null,
             url: r.checkUrl,
             method: r.checkMethod ?? 'GET',
@@ -1765,9 +1634,8 @@ export const api = new Spiceflow({ tracer })
         if (body.enabled === true) {
           updates.enabled = true
           updates.checkDisabledReason = ''
+          updates.checkFailureCount = 0
           updates.checkFirstFailedAt = null
-          updates.checkLastAlertStatus = ''
-          updates.lastAlertedAt = null
         }
 
         await db.update(schema.alertRule)

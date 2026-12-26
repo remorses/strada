@@ -218,8 +218,8 @@ issuesCli
         level: levelColor(level),
         type: str(r, "last_type") || gray("(none)"),
         message: str(r, "last_message") || gray("(no message)"),
-        assignee: dim("—"),
         last_seen: timeAgo(str(r, "last_seen")),
+        fingerprint: str(r, "FingerprintHash"),
       };
     });
 
@@ -231,8 +231,8 @@ issuesCli
         { key: "level", label: "LEVEL" },
         { key: "type", label: "TYPE", color: cyan },
         { key: "message", label: "MESSAGE", maxWidth: 40 },
-        { key: "assignee", label: "ASSIGNEE" },
         { key: "last_seen", label: "LAST SEEN", color: dim },
+        { key: "fingerprint", label: "FINGERPRINT", color: dim },
       ],
       rows: tableRows,
     });

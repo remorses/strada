@@ -12,12 +12,20 @@ prompt: |
 
 Create an error alert rule.
 
-Alert when errors of the same fingerprint exceed a threshold within
-a time window. Multiple rules per org are supported. Project-scoped
-rules override org-wide rules for the same project.
+A rule sends one alert when an issue is new (`first_seen`), when it has far
+more errors than usual (`spike`), and when it comes back after it was
+resolved (`regression`). Pass `--trigger` to keep only some of these.
+Muted and ignored issues never alert.
 
-Optionally pass --channel and --to to create a destination inline.
-All existing org destinations are auto-linked to the new rule.
+`--threshold` adds a repeating alert: that many errors of one issue within
+`--window` minutes, at most once per `--cooldown`.
+
+Multiple rules per org are supported. Project-scoped rules override
+org-wide rules for the same project.
+
+Pass `--channel` and `--to` to create a destination inline. All existing org
+destinations are linked to the new rule. A rule without destinations still
+sends MCP events to subscribed agents.
 
 ## Usage
 
@@ -31,9 +39,10 @@ strada alerts create
 |--------|---------|-------------|
 | `--name <name>` | - | Rule name (required) |
 | `--project [slug]` | - | Scope to a project (omit for all projects) |
-| `--threshold [count]` | - | Min errors to trigger (default: 1) |
-| `--window [minutes]` | - | Time window in minutes (default: 5) |
-| `--cooldown [minutes]` | - | Re-alert cooldown in minutes (default: 60) |
+| `--trigger [reason]` | - | When to alert (repeatable, default: all three) |
+| `--threshold [count]` | - | Also alert on this many errors of one issue within --window (default: off) |
+| `--window [minutes]` | - | Threshold time window in minutes (default: 5) |
+| `--cooldown [minutes]` | - | Minutes between two threshold alerts of one issue (default: 60) |
 | `--channel [type]` | - | Create a destination inline |
 | `--to [destination]` | - | Email address or webhook URL |
 
@@ -43,3 +52,17 @@ strada alerts create
 |--------|---------|-------------|
 | `-h, --help` | - | Display this message |
 | `-v, --version` | - | Display version number |
+
+## Examples
+
+```sh
+strada alerts create --name 'All errors' --channel email --to ops@example.com
+```
+
+```sh
+strada alerts create --name 'Frontend' --project frontend --trigger spike --trigger regression
+```
+
+```sh
+strada alerts create --name 'Payments' --project payments --threshold 10 --window 5
+```

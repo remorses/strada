@@ -1,6 +1,6 @@
 // Shared helpers for querying and writing to Tinybird or ClickHouse.
 //
-// Both the API routes (api.ts) and the alert cron (alert-check.ts) need to
+// Both the API routes (api.ts) and the alert workflow (alert-issues.ts, alert-checks.ts) need to
 // execute SQL queries and insert rows against the user's configured backend.
 // This file centralizes the if-tinybird/if-clickhouse branching so callers
 // don't copy-paste the same fetch logic.
@@ -14,6 +14,8 @@ import { getLogger } from '@strada.sh/sdk'
 import { getOrCreateProjectJwt } from './db.ts'
 
 const logger = getLogger('query-backend')
+
+const INSERT_TIMEOUT_MS = 30_000
 
 // ── Types ──────────────────────────────────────────────────────────
 
@@ -237,6 +239,7 @@ export async function insertBackendRow(ctx: {
         Authorization: `Bearer ${dbConfig.tinybirdAdminToken}`,
       },
       body,
+      signal: AbortSignal.timeout(INSERT_TIMEOUT_MS),
     })
     if (!res.ok) {
       const text = await res.text()
@@ -268,6 +271,7 @@ export async function insertBackendRow(ctx: {
         'X-ClickHouse-Key': dbConfig.clickhousePassword || '',
       },
       body,
+      signal: AbortSignal.timeout(INSERT_TIMEOUT_MS),
     })
     if (!res.ok) {
       const text = await res.text()

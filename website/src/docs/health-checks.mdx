@@ -6,7 +6,7 @@ description: Monitor URLs on a schedule. Get alerted when endpoints go down, rec
 icon: lucide:heart-pulse
 prompt: |
   Write the health checks guide from @/cli/src/checks.ts,
-  @/website/src/health-check-dispatch.ts, and @/website/src/health-check-workflow.ts.
+  @/website/src/alert-workflow.ts, and @/website/src/alert-checks.ts.
 ---
 
 # Health Checks
@@ -30,7 +30,7 @@ Strada health checks fetch a URL on a schedule and alert you when it fails. Thin
                                 results table   failure check  alert sent
 ```
 
-Health checks run as a **Cloudflare Workflow** with each tenant org as a separate durable step. If one org's database is slow, other orgs are not affected. Steps retry independently on failure.
+Each org runs as its own step of a **Cloudflare Workflow**, so a slow org never delays another one. Downtime alerts do not need your telemetry database: they still arrive when it is down.
 
 ---
 
@@ -212,7 +212,7 @@ strada checks create \
 
 # Make sure you have alert destinations
 strada alerts create --name "On-call email" --channel email --to oncall@example.com
-strada alerts create --name "Slack" --channel webhook --to https://hooks.slack.com/services/...
+strada alerts create --name "Slack" --channel slack --to https://hooks.slack.com/services/...
 ```
 
 ### Monitor multiple services
@@ -254,4 +254,4 @@ strada checks create \
 
 Health checks share the same destination system as error alerts. One destination can receive both error alerts and health check alerts.
 
-See [Alerts and Destinations](./alerts.mdx) for the full guide on setting up email, webhook, and Slack destinations.
+See [Alerts and Destinations](./alerts.mdx) for the full guide on setting up email, webhook, and Slack destinations. Agents can subscribe to outages with [MCP events](./mcp/events.mdx).

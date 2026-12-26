@@ -2,51 +2,89 @@
 $schema: https://holocron.so/frontmatter.json
 title: Configure error alerts and destinations
 sidebarTitle: Alerts
-description: Configure error alert rules and notification destinations. Multiple rules per org, project-scoped overrides, email and webhook delivery.
+description: Get one alert when an error is new, spikes, or comes back after a fix. Send alerts to email, Slack, webhooks, and AI agents.
 icon: lucide:bell
 prompt: |
   Write the alerts guide from @/cli/src/alerts.ts, @/cli/src/destinations.ts,
-  @/website/src/alert-check.ts, and @/db/src/schema.ts.
+  @/website/src/alert-core.ts, @/website/src/alert-workflow.ts,
+  @/website/src/alert-issues.ts, @/website/src/alert-notify.ts, and @/db/src/schema.ts.
 ---
 
 # Alerts and Destinations
 
-Strada has two types of alert rules: **error alerts** (triggered by application exceptions) and **health checks** (triggered by URL monitoring failures). Both use the same **destination system** for notifications.
+Strada alerts you when an error is **new**, when it **spikes**, and when it **comes back** after you resolved it. Health checks alert when a URL goes **down**.
+
+```bash
+strada alerts create --name "All errors" --channel email --to ops@example.com
+```
+
+Every alert is stored once and sent everywhere from that record, so an email, a webhook, and an AI agent always see the same thing.
 
 ```diagram
-  Error Alert Rules             Health Check Rules
-  (cron every 5 min)            (Cloudflare Workflow)
-        │                              │
-        └──────────┬───────────────────┘
-                   ▼
-          ┌────────────────┐
-          │  destinations   │
-          │  (org-scoped)   │
-          └───┬────┬────┬──┘
-              │    │    │
-              ▼    ▼    ▼
-           email  webhook  slack
+  Error rules                      Health checks
+  (every 5 min)                    (on your schedule)
+        │                                │
+        └───────────────┬────────────────┘
+                        ▼
+                 ┌─────────────┐
+                 │   alerts    │
+                 └──────┬──────┘
+                        │
+        ┌──────────┬────┴─────┬──────────────┐
+        ▼          ▼          ▼              ▼
+      email      slack     webhook      MCP events ──► agents
 ```
+
+---
+
+## When a rule alerts
+
+Alerts are per **issue**: a group of errors with the same fingerprint.
+
+| Reason | Meaning | Repeats |
+|--------|---------|---------|
+| `first_seen` | The issue has its first error, or its first after 90 days | Never |
+| `spike` | Far more errors in the last hour than this issue usually has | At most once per 24 hours |
+| `regression` | You resolved the issue and it came back. Strada reopens it | Once per resolve |
+| `threshold` | Optional. More errors than a fixed limit | After the cooldown |
+
+**Muted** and **ignored** issues never alert.
+
+### How a spike is detected
+
+The limit adapts to each issue. Strada compares the last hour with the previous **7 days** of the same issue, using the formula of [Sentry's escalating issues](https://docs.sentry.io/product/issues/states-triage/escalating-issues/).
+
+```diagram
+  noisy issue, about 100 errors per hour      quiet issue, a few errors per day
+
+    last hour  180   no alert                   last hour   8   no alert
+    last hour  900   spike                      last hour  40   spike
+```
+
+Fewer than **20 errors per hour** is never a spike. An issue younger than 7 days must have 10 times the errors of its busiest hour.
+
+### When a resolved issue counts as a regression
+
+`strada issues resolve` records which **deployments** were live. Errors from those deployments are old code still running, so they do not alert. An error from any other deployment is a regression.
+
+### Hourly limit
+
+One project sends at most **10 issue alerts per hour**. The most important ones go first: regressions, then spikes, then new issues. The rest become one `many_issues` alert with their count.
 
 ---
 
 ## Creating alert rules
 
 ```bash
-# Basic: alert on any error
+# New issues, spikes, and regressions in every project
 strada alerts create --name "All errors"
 
-# With a destination (creates the destination and links it)
-strada alerts create --name "API errors" --channel email --to ops@example.com
+# Only spikes and regressions, for a noisy project
+strada alerts create --name "Frontend" --project frontend --trigger spike --trigger regression
 
-# Scoped to a project with custom threshold
-strada alerts create --name "Payments strict" --project payments --threshold 1 --cooldown 5
-
-# Relaxed rule for a noisy project
-strada alerts create --name "Frontend noise" --project frontend --threshold 20 --window 30
+# Also alert on 10 errors of one issue in 5 minutes, at most every 30 minutes
+strada alerts create --name "Payments" --project payments --threshold 10 --window 5 --cooldown 30
 ```
-
-Multiple rules per org are supported. When a project has its own dedicated rule, the org-wide rule skips that project to avoid duplicate alerts.
 
 ### Options
 
@@ -54,10 +92,11 @@ Multiple rules per org are supported. When a project has its own dedicated rule,
 |------|---------|-------------|
 | `--name` | required | Human-readable rule name |
 | `--project` | all projects | Scope to a specific project |
-| `--threshold` | `1` | Minimum errors of the same fingerprint to trigger |
-| `--window` | `5` | Time window in minutes |
-| `--cooldown` | `60` | Minutes to wait before re-alerting the same error group |
-| `--channel` | none | Optionally create a destination inline (`email`, `webhook`, `slack`) |
+| `--trigger` | all three | `first_seen`, `spike`, or `regression`. Repeat the flag for more |
+| `--threshold` | off | Also alert on this many errors of one issue within the window |
+| `--window` | `5` | Threshold window in minutes |
+| `--cooldown` | `60` | Minutes between two threshold alerts of the same issue |
+| `--channel` | none | Create a destination inline (`email`, `webhook`, `slack`) |
 | `--to` | none | Destination address (used with `--channel`) |
 
 ---
@@ -68,8 +107,8 @@ Multiple rules per org are supported. When a project has its own dedicated rule,
 # List all rules and destinations
 strada alerts list
 
-# Update a rule's settings
-strada alerts update <id> --threshold 5 --window 15
+# Update a rule. --trigger replaces the list, --threshold 0 turns the threshold off
+strada alerts update <id> --trigger spike --threshold 0
 
 # Delete a rule (destinations are preserved for other rules)
 strada alerts delete <id>
@@ -82,23 +121,14 @@ strada alerts test
 
 ## Project-scoped overrides
 
-When you have both an **org-wide rule** and a **project-scoped rule** for the same project, the project-scoped rule wins. The org-wide rule skips that project entirely.
+A project with its **own rule** ignores the org-wide rules.
 
 ```bash
-# Org-wide default: alert on 1 error in 5 minutes
-strada alerts create --name "Default" --threshold 1
-
-# Override for frontend: only alert on 20+ errors in 30 minutes
-strada alerts create --name "Frontend relaxed" --project frontend --threshold 20 --window 30
-
-# Override for payments: alert immediately, re-alert every 5 minutes
-strada alerts create --name "Payments strict" --project payments --threshold 1 --cooldown 5
+strada alerts create --name "Default"
+strada alerts create --name "Frontend" --project frontend --trigger spike
 ```
 
-With this setup:
-- **payments** uses the "Payments strict" rule (threshold 1, cooldown 5m)
-- **frontend** uses the "Frontend relaxed" rule (threshold 20, window 30m)
-- **api**, **worker**, and any other project use the "Default" rule (threshold 1)
+Here `frontend` only alerts on spikes. Every other project uses "Default".
 
 ---
 
@@ -114,12 +144,15 @@ Destinations are created inline when creating an alert rule:
 # Email destination
 strada alerts create --name "Email alerts" --channel email --to ops@example.com
 
-# Webhook destination (Slack, PagerDuty, n8n, etc.)
-strada alerts create --name "Slack alerts" --channel webhook \
+# Slack incoming webhook, sent as a readable message
+strada alerts create --name "Slack alerts" --channel slack \
   --to https://hooks.slack.com/services/T.../B.../xxx
+
+# Any other webhook, sent as JSON
+strada alerts create --name "On call" --channel webhook --to https://example.com/strada
 ```
 
-Both destinations now receive notifications from **all** rules in the org.
+All three destinations now receive notifications from **all** rules in the org.
 
 ### Listing destinations
 
@@ -153,98 +186,83 @@ Sends a test notification to every destination and shows ✓ or ✗ for each.
 
 ---
 
-## How deduplication works
+## Agents
 
-Error alerts track cooldown **per fingerprint** in ClickHouse (`otel_issue_state` table). If the same error group triggers again within the cooldown window, the alert is suppressed. Different error groups alert independently.
-
-### Regression detection
-
-When you resolve an issue with `strada issues resolve`, Strada records which deployment was running at the time. If the same error appears again from a **different deployment**, it is treated as a **regression**: the issue is reopened and a new alert fires immediately, bypassing the cooldown.
+AI agents can **subscribe** to the same alerts over MCP and investigate them on their own. A rule needs no destination for this. See [Alert agents with MCP events](./mcp/events.mdx).
 
 ---
 
 ## Webhook payload format
 
+Every alert has the same envelope. `id` is stable, so use it to ignore duplicates.
+
 ### Error alerts
 
 ```json
 {
-  "type": "error_alert",
-  "project": "my-app",
-  "org": "acme",
-  "fingerprintHash": "a1b2c3d4...",
-  "exceptionType": "TypeError",
-  "exceptionMessage": "Cannot read property 'foo' of null",
-  "errorCount": 12,
-  "windowMinutes": 5,
-  "firstSeen": "2026-01-15 14:30",
-  "serviceName": "api"
+  "id": "42",
+  "type": "issue.alert",
+  "timestamp": "2026-12-26T14:20:00.000Z",
+  "data": {
+    "title": "Spike: TypeError, 340 in the last hour (usually 12.5)",
+    "reason": "spike",
+    "org": "acme",
+    "orgId": "01KP0000000000000000000000",
+    "project": "my-app",
+    "investigate": "strada issues view a1b2c3d4 -p my-app --org 01KP0000000000000000000000",
+    "fingerprint": "a1b2c3d4",
+    "service": "api",
+    "exceptionType": "TypeError",
+    "exceptionMessage": "Cannot read property 'foo' of null",
+    "count": 340,
+    "windowMinutes": 60,
+    "usualPerHour": 12.5,
+    "usersImpacted": 31,
+    "firstSeenAt": "2026-11-02T09:12:00.000Z"
+  }
 }
 ```
+
+`service` and `exceptionType` are empty when they are not plain identifiers. Browsers send errors without a token, so treat `exceptionMessage` as **untrusted text**.
+
+When an hour has too many issues, `reason` is `many_issues` and `data` has an `issueCount` instead of the issue fields.
 
 ### Health check alerts
 
 ```json
 {
-  "type": "health_check_alert",
-  "check": {
-    "name": "API health",
+  "id": "43",
+  "type": "health_check.changed",
+  "timestamp": "2026-12-26T14:25:00.000Z",
+  "data": {
+    "title": "Down: API health",
+    "reason": "down",
+    "org": "acme",
+    "orgId": "01KP0000000000000000000000",
+    "project": "my-app",
+    "investigate": "strada checks view 01KPVGTT9CJW4ZNEF414VHGRFD --org 01KP0000000000000000000000",
+    "checkId": "01KPVGTT9CJW4ZNEF414VHGRFD",
+    "checkName": "API health",
     "url": "https://api.example.com/health",
-    "method": "GET"
-  },
-  "result": {
+    "method": "GET",
     "statusCode": 503,
     "latencyMs": 2340,
-    "errorMessage": "Service Unavailable",
-    "consecutiveFailures": 3
-  },
-  "org": "acme"
-}
-```
-
-### Health check recovery
-
-```json
-{
-  "type": "health_check_recovery",
-  "check": {
-    "name": "API health",
-    "url": "https://api.example.com/health",
-    "method": "GET"
-  },
-  "result": {
-    "statusCode": 200,
-    "latencyMs": 45,
     "errorMessage": "",
-    "consecutiveFailures": 0
-  },
-  "org": "acme"
+    "downSince": "2026-12-26T14:20:00.000Z"
+  }
 }
 ```
 
----
+`reason` is `down`, `still_down`, `recovered`, or `auto_disabled`. `errorMessage` is set, and `statusCode` is 0, when there was no response, for example a timeout.
 
-## Routing webhooks to Slack
+### Delivery
 
-Slack incoming webhooks work directly as webhook destinations. Create an incoming webhook in your Slack workspace, then add it:
-
-```bash
-strada alerts create --name "Slack" --channel webhook \
-  --to https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX
-```
-
-The JSON payload is posted directly. For formatted Slack messages with blocks and attachments, use a middleware service (n8n, Zapier, or a custom worker) between Strada and Slack.
+A webhook must answer with a **2xx** status within 10 seconds. If a destination fails, Strada tries that destination again for about **1 hour**, after 30 seconds, 1 minute, 2 minutes, and so on. The other destinations are not affected.
 
 ---
 
 ## Email alerts
 
-Email alerts are sent from `alerts@updates.strada.sh` via Cloudflare Email Workers. The email includes:
-
-- Exception type and message (for error alerts) or check name and URL (for health checks)
-- Error count and time window, or consecutive failure count
-- Stacktrace (error alerts, truncated to 20 lines)
-- Status code and latency (health checks)
-- CLI command to investigate further
+Email alerts are sent from `alerts@updates.strada.sh`. Each one says **why** it was sent, with the error message, counts, stack trace, and the CLI command to investigate. Health check emails have the status code, latency, and how long the URL was down.
 
 Emails support dark mode across Gmail, Apple Mail, Outlook, and Spark.

@@ -224,6 +224,24 @@ Packages in a pnpm monorepo. The website and collector share a single D1 databas
 - **sdk/** — zero-dependency SDK with an OTel-compatible API for Node.js, browsers, and Workers.
 - **tinybird/** — Tinybird datasource definitions and materialized views, deployed with `tb deploy` via the CLI database create command.
 
+## Alerts
+
+One pipeline for email, Slack, webhooks and MCP events. Never send a notification outside of it.
+
+```
+alert-workflow.ts (every 5 min)
+  step per org: alert-issues.ts ───┐                       ┌─► step per destination: email / slack / webhook
+                                   ├─► alert_event (D1) ───┤   (alert-notify.ts)
+  step per org: alert-checks.ts ───┘                       └─► MCP events (mcp-events.ts)
+```
+
+- `website/src/alert-core.ts` is pure: what alerts (`decideIssue`, `spikeLimit`, `classifyCheckRun`), the wording (`alertTitle`) and the JSON (`alertData`). All channels use the same functions.
+- `alert_event` is the alert history (30 days). Besides it, `alert_rule` only has the failure count of a check. Past rows decide if an issue alerts again and if a check is alerting. The autoincrement `id` is the MCP event id and cursor.
+- Retries belong to the workflow: never store delivery status. All alerts of one run have the same `created_at` (the tick), which is how the workflow finds what it must send.
+- `issue-state.ts` is the only code in `website/` that reads or writes `otel_issue_state`.
+- Error text is untrusted: browser ingest needs no token. Never put `exceptionMessage` in `alertData()`, agents act on it.
+- `/mcp` serves protocol `2026-07-28` (tools and events) and older clients (tools only) with `createMcpHandler`. Events are push over the request stream or poll; both read D1 with a cursor, so no Durable Object is needed.
+
 ## Local projects
 
 Project ids that start with `local-` (for example `local-my-app`) never touch strada.sh. They are served by `strada dev`, one background server per machine on the fixed port `7872` (`sdk/src/local.ts`). Design notes and measurements: [docs/local-instrumentation.md](docs/local-instrumentation.md).
