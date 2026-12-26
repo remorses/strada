@@ -128,7 +128,7 @@
     "mysql2": "^3.24.4",
     "redis": "^6.2.1",
     "rimraf": "^6.0.1",
-    "vite": "^8.0.13"
+    "vite": "^8.4.6"
   },
   "sideEffects": false,
   "peerDependencies": {
