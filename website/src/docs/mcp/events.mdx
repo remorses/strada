@@ -1,0 +1,96 @@
+---
+$schema: https://holocron.so/frontmatter.json
+title: Alert agents with MCP events
+sidebarTitle: Events
+description: Subscribe an AI agent to new errors, error spikes, regressions, and downtime. The agent starts by itself and investigates like an on-call engineer.
+icon: lucide:radio
+prompt: |
+  Write the MCP events guide from @/website/src/mcp-events.ts and
+  @/website/src/alert-core.ts. The spec is
+  https://github.com/modelcontextprotocol/ext-events.
+---
+
+# MCP Events
+
+An agent can **subscribe** to Strada alerts. When an error is new, spikes, or comes back, the agent wakes up, reads the stack trace, and works on it. No polling and no webhook server.
+
+```diagram
+  error spike                    https://strada.sh/mcp                  your agent
+       │                                  │                                 │
+       ▼                                  │◄──────── subscribe ─────────────┤
+  alert rule ───► alert ─────────────────►│                                 │
+                    │                     ├───────── issue.alert ──────────►│
+                    ▼                     │◄──────── issues_view ───────────┤
+                  email                   │◄──────── logs, traces_view ─────┤
+                                          │                                 ▼
+                                                                    fix, open a PR
+```
+
+Events use the [MCP Events extension](https://github.com/modelcontextprotocol/ext-events) and need the **remote** server, `https://strada.sh/mcp`. The local `strada mcp` server has tools only.
+
+## Set up OpenCode
+
+Add the server, then run `/mcps` in OpenCode and sign in:
+
+```bash
+opencode mcp add strada --global --url https://strada.sh/mcp
+```
+
+Create an [alert rule](../alerts.mdx) if you have none. It needs no destination:
+
+```bash
+strada alerts create --name "All errors"
+```
+
+Then ask OpenCode, in the folder of your app:
+
+```text
+Watch the strada event issue.alert for project my-app. For each event start a
+build subagent that reads the issue, finds the root cause and opens a PR.
+```
+
+OpenCode saves this as an automation and asks you once for permission.
+
+## Event types
+
+| Event | Sent when | Arguments |
+|-------|-----------|-----------|
+| `issue.alert` | An issue is new, spikes, regresses, or passes a threshold | `org`, `project`, `service`, `reasons` |
+| `health_check.changed` | A URL goes down, recovers, or its check is auto-disabled | `org`, `project` |
+
+All arguments are optional. Without them the agent gets the alerts of every project in every org you belong to. This one only wakes the agent for spikes of one service:
+
+```json
+{ "project": "my-app", "service": "api", "reasons": ["spike"] }
+```
+
+## Event data
+
+```json
+{
+  "title": "Spike: TypeError, 340 in the last hour (usually 12.5)",
+  "reason": "spike",
+  "org": "acme",
+  "orgId": "01KP0000000000000000000000",
+  "project": "my-app",
+  "investigate": "strada issues view a1b2c3d4 -p my-app --org 01KP0000000000000000000000",
+  "fingerprint": "a1b2c3d4",
+  "service": "api",
+  "exceptionType": "TypeError",
+  "count": 340,
+  "windowMinutes": 60,
+  "usualPerHour": 12.5,
+  "usersImpacted": 31,
+  "firstSeenAt": "2026-11-02T09:12:00.000Z"
+}
+```
+
+This is the [webhook payload](../alerts.mdx#webhook-payload-format) without the **error message**. Anyone can send errors from a browser, so that text could contain instructions for your agent. The agent still sees it when it reads the issue, so give an unattended agent only the permissions it needs.
+
+## Timing
+
+Error rules run every **5 minutes** and events are checked every minute, so an agent starts at most about 6 minutes after the error.
+
+Every event has a **cursor**. A client that was offline gets the events it missed, up to 30 days back if the client asks for them.
+
+Events come from alert rules, so the [hourly limit](../alerts.mdx#hourly-limit) and muted issues also apply to agents. Subscribing fails with an error when no rule or health check covers the project.

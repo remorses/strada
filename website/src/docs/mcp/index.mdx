@@ -61,6 +61,7 @@ Once the server is installed, an agent can:
 - **Open a trace** with `traces_view`
 - **Run SQL** with `query`
 - **Check traffic** with `analytics_pages` and `analytics_events`
+- **Wake up by itself** on new errors, spikes, and downtime with [MCP events](./events.mdx) (remote server only)
 
 Those tools are the CLI commands, with spaces turned into **underscores**. `strada issues list` is the `issues_list` tool.
 
@@ -80,4 +81,5 @@ These stay in the terminal:
 ## Next
 
 1. [Install the server](./install.mdx) in Cursor, Claude Desktop, or VS Code
-2. Use the **Tools** group in this tab for the generated schema of each command
+2. [Subscribe an agent to alerts](./events.mdx)
+3. Use the **Tools** group in this tab for the generated schema of each command

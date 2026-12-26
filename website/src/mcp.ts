@@ -1,16 +1,38 @@
 import { requireMcpAuth } from '@better-auth/mcp'
-import { addCliToolsToMcp } from '@goke/mcp'
-import { Server as McpServer } from '@modelcontextprotocol/sdk/server/index.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { createCliTools } from '@goke/mcp'
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server'
+import { getLogger } from '@strada.sh/sdk'
 import { env } from 'cloudflare:workers'
 import { buildCli, isMcpCommand } from 'strada/src/command-tree'
 import { inProcessMcp } from 'strada/src/mcp-request'
 import { api } from './api.ts'
 import { getAuth, getDb } from './db.ts'
+import { events } from './mcp-events.ts'
 import { isAllowedMcpOrigin, mcpResourceUrl } from './mcp-resource.ts'
 import packageJson from '../package.json' with { type: 'json' }
 
+const logger = getLogger('mcp')
+
 const mcpCli = buildCli()
+
+// One handler per isolate, one McpServer per request. Serves protocol 2026-07-28 (tools and
+// events) and older clients (tools only) from the same tools.
+const mcpHandler = createMcpHandler(
+  () => {
+    const { tools, callTool } = createCliTools({
+      cli: mcpCli.clone({ cwd: '/', env: { STRADA_API_URL: env.BETTER_AUTH_URL } }),
+      commandFilter: isMcpCommand,
+    })
+    const mcp = new McpServer(
+      { name: 'strada', version: packageJson.version },
+      { capabilities: { tools: {} }, extensions: [events] },
+    )
+    mcp.server.setRequestHandler('tools/list', () => ({ tools }))
+    mcp.server.setRequestHandler('tools/call', ({ params }) => callTool(params.name, params.arguments))
+    return mcp
+  },
+  { onerror: (error) => logger.warn({ message: 'mcp request failed', error: String(error) }) },
+)
 
 async function inProcessFetch(input: RequestInfo | URL, init?: RequestInit) {
   const request = input instanceof Request ? new Request(input, init) : new Request(input, init)
@@ -20,40 +42,24 @@ async function inProcessFetch(input: RequestInfo | URL, init?: RequestInit) {
   return api.handle(new Request(url, { method: request.method, headers, body: request.body }))
 }
 
-async function handleAuthenticatedMcp(request: Request, sub: string) {
+/** Exported for tests. The caller must have verified `sub`. */
+export async function handleAuthenticatedMcp({ request, sub, clientId }: { request: Request; sub: string; clientId: string }) {
   const db = getDb()
   const user = await db.query.user.findFirst({ where: { id: sub } })
   if (!user) return new Response('unauthorized', { status: 401 })
 
-  const parsedBody = await request.clone().json().catch(() => undefined)
-  const tenantCli = mcpCli.clone({
-    cwd: '/',
-    env: { STRADA_API_URL: env.BETTER_AUTH_URL },
-  })
-  const mcpServer = new McpServer(
-    { name: 'strada', version: packageJson.version },
-    { capabilities: {} },
+  return inProcessMcp.run(
+    {
+      userId: user.id,
+      user: { name: user.name, email: user.email },
+      baseUrl: env.BETTER_AUTH_URL,
+      fetch: inProcessFetch,
+    },
+    () => mcpHandler.fetch(request, {
+      // The token is already verified, and tools never need it.
+      authInfo: { token: '', clientId, scopes: [], extra: { userId: user.id } },
+    }),
   )
-  addCliToolsToMcp({ cli: tenantCli, server: mcpServer, commandFilter: isMcpCommand })
-  const transport = new WebStandardStreamableHTTPServerTransport({
-    sessionIdGenerator: undefined,
-    enableJsonResponse: true,
-  })
-  await mcpServer.connect(transport)
-  try {
-    return await inProcessMcp.run(
-      {
-        userId: user.id,
-        user: { name: user.name, email: user.email },
-        baseUrl: env.BETTER_AUTH_URL,
-        fetch: inProcessFetch,
-      },
-      () => transport.handleRequest(request, { parsedBody }),
-    )
-  } finally {
-    await transport.close()
-    await mcpServer.close()
-  }
 }
 
 export async function handleMcpRequest(request: Request): Promise<Response> {
@@ -75,7 +81,7 @@ export async function handleMcpRequest(request: Request): Promise<Response> {
       if (typeof sub !== 'string' || sub.length === 0) {
         return new Response('unauthorized', { status: 401 })
       }
-      return handleAuthenticatedMcp(authenticatedRequest, sub)
+      return handleAuthenticatedMcp({ request: authenticatedRequest, sub, clientId: String(accessTokenClaims.azp ?? '') })
     },
     { resource },
   )(request)

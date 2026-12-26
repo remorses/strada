@@ -208,7 +208,7 @@
           {
             "group": "Getting Started",
             "icon": "lucide:rocket",
-            "pages": ["docs/mcp/index", "docs/mcp/install"]
+            "pages": ["docs/mcp/index", "docs/mcp/install", "docs/mcp/events"]
           },
           {
             "group": "Tools",
