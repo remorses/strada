@@ -139,9 +139,12 @@ async function readAlerts({ ctx, args, cursor, reasons, service, assertCovered }
   const scope = await resolveScope(ctx, args)
   const db = getDb()
   // Read before the rows: a row stored in between is returned now or after this cursor.
-  const [stored] = await db
-    .select({ oldest: orm.min(schema.alertEvent.id), newest: orm.max(schema.alertEvent.id) })
-    .from(schema.alertEvent)
+  // Two subqueries: SQLite scans the whole table for min and max in one SELECT.
+  const stored = await db.get<{ oldest: number | null; newest: number | null }>(orm.sql`
+    SELECT
+      (SELECT min(${schema.alertEvent.id}) FROM ${schema.alertEvent}) AS oldest,
+      (SELECT max(${schema.alertEvent.id}) FROM ${schema.alertEvent}) AS newest
+  `)
   const newest = stored?.newest ?? 0
   const after = Number(cursor)
   if (cursor === null || !Number.isSafeInteger(after)) {

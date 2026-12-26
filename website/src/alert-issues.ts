@@ -93,15 +93,14 @@ async function storeAlerts({ alerts, tick, ...ctx }: ProjectContext & { alerts: 
   if (alerts.length === 0) return
   const db = getDb()
   const { project } = ctx
-  const [errors, lastHour] = await Promise.all([
-    queryLatestErrors({ ...ctx, fingerprints: alerts.map(({ stats }) => stats.fingerprintHash) }),
-    db.query.alertEvent.findMany({
-      columns: { reason: true, fingerprintHash: true },
-      where: { projectId: project.id, createdAt: { gt: tick - HOUR_MS }, suppressed: false },
-    }),
-  ])
+  const lastHour = await db.query.alertEvent.findMany({
+    columns: { reason: true, fingerprintHash: true },
+    where: { projectId: project.id, createdAt: { gt: tick - HOUR_MS }, suppressed: false },
+  })
   const { send, suppress } = limitIssueAlerts({ alerts, sentLastHour: lastHour.filter((alert) => alert.fingerprintHash).length })
   logger.info({ message: 'issue alerts', projectSlug: project.slug, send: send.length, suppress: suppress.length })
+  // Suppressed alerts have no error text. Nobody reads them, and an app with many new issues would fill D1.
+  const errors = send.length > 0 ? await queryLatestErrors({ ...ctx, fingerprints: send.map(({ stats }) => stats.fingerprintHash) }) : null
 
   const base = { orgId: project.orgId, projectId: project.id, createdAt: tick }
   const toRow = ({ rule, reason, stats, count, windowMinutes }: IssueAlert<AlertRule>): typeof schema.alertEvent.$inferInsert => ({
@@ -111,7 +110,7 @@ async function storeAlerts({ alerts, tick, ...ctx }: ProjectContext & { alerts: 
     fingerprintHash: stats.fingerprintHash,
     details: {
       type: 'issue',
-      ...(errors.get(stats.fingerprintHash) ?? { service: '', exceptionType: '', exceptionMessage: '', exceptionStacktrace: '', usersImpacted: 0 }),
+      ...(errors?.get(stats.fingerprintHash) ?? { service: '', exceptionType: '', exceptionMessage: '', exceptionStacktrace: '', usersImpacted: 0 }),
       count,
       windowMinutes,
       usualPerHour: usualPerHour({ stats, now: tick }),
