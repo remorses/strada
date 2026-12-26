@@ -29,14 +29,13 @@ export async function raiseCheckAlerts({ orgId, tick }: { orgId: string; tick: n
   const db = getDb()
   const [dbConfig, checks] = await Promise.all([db.query.database.findFirst({ where: { orgId } }), loadChecks(orgId)])
   const due = checks.filter((check) => check.checkLastCheckedAt !== tick && cronMatches(check.checkSchedule ?? '*/5 * * * *', new Date(tick)))
-  await Promise.all(due.map(async (check) => {
-    try {
-      const result = await fetchCheck(check)
-      await Promise.all([dbConfig && storeResult({ dbConfig, check, result }), updateCheck({ check, result, tick })])
-    } catch (err) {
-      logger.error({ message: 'health check failed to run', checkId: check.id, error: String(err) })
-    }
+  const results = await Promise.allSettled(due.map(async (check) => {
+    const result = await fetchCheck(check)
+    await Promise.all([dbConfig && storeResult({ dbConfig, check, result }), updateCheck({ check, result, tick })])
   }))
+  // The step runs again, only for the checks that were not saved.
+  const failed = results.flatMap((result, i) => (result.status === 'rejected' ? [`${due[i]!.id}: ${result.reason}`] : []))
+  if (failed.length > 0) throw new Error(`health checks failed for ${failed.join('; ')}`)
 }
 
 type CheckRule = Awaited<ReturnType<typeof loadChecks>>[number]

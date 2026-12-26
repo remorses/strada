@@ -45,11 +45,16 @@ export async function listDeliveries({ orgId, type, tick }: { orgId: string; typ
 export async function deliverAlert({ alertId, destinationId }: Delivery): Promise<void> {
   const db = getDb()
   const [alert, destination] = await Promise.all([
-    db.query.alertEvent.findFirst({ where: { id: alertId }, with: { org: true, project: true } }),
+    db.query.alertEvent.findFirst({
+      where: { id: alertId },
+      with: { org: true, project: true, rule: { with: { alerts: { columns: { id: true }, orderBy: { id: 'desc' }, limit: 1 } } } },
+    }),
     db.query.alertDestination.findFirst({ where: { id: destinationId } }),
   ])
   // Deleted while waiting for a retry.
   if (!alert || !destination) return
+  // A retried "down" must not arrive after "recovered".
+  if (alert.details.type === 'health_check' && alert.rule?.alerts[0]?.id !== alert.id) return
   await sendMessage(destination, buildMessage(toAlert(alert)))
 }
 
@@ -98,6 +103,11 @@ export async function sendTestAlert({ destination, orgName }: { destination: Des
   }
 }
 
+/** Error text is untrusted: unescaped, `<!channel>` pings everyone and `<url|text>` hides a link. */
+function escapeSlack(text: string): string {
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+}
+
 async function sendMessage({ channel, destination }: Destination, message: AlertMessage): Promise<void> {
   if (channel === 'email') {
     await env.EMAIL.send({
@@ -110,7 +120,7 @@ async function sendMessage({ channel, destination }: Destination, message: Alert
     const res = await fetch(destination, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(channel === 'slack' ? { text: message.text } : message.json),
+      body: JSON.stringify(channel === 'slack' ? { text: escapeSlack(message.text) } : message.json),
       signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     })
     if (!res.ok) throw new Error(`status ${res.status}: ${(await res.text()).slice(0, 500)}`)

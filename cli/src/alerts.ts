@@ -83,7 +83,7 @@ alertsCli
       name: options.name,
       projectId,
       triggers: options.trigger,
-      errorThreshold: options.threshold ?? null,
+      errorThreshold: options.threshold || null,
       errorWindowMinutes: options.window ?? 5,
       cooldownMinutes: options.cooldown ?? 60,
       ...(options.channel && options.to

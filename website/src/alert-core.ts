@@ -48,12 +48,18 @@ export interface IssueRule {
 /** Last alert of each kind for one issue. */
 export type IssueAlertHistory = Partial<Record<AlertReason, { at: number; count: number }>>
 
+/** Errors per hour when the issue was new. It was minutes old then, so its count is scaled up to a full hour. */
+function newIssueRate({ stats, firstSeen }: { stats: IssueStats; firstSeen: IssueAlertHistory['first_seen'] }): number {
+  if (!firstSeen) return 0
+  return (firstSeen.count * HOUR_MS) / clamp(firstSeen.at - stats.firstSeenAt, MINUTE_MS, HOUR_MS)
+}
+
 /** The hourly error count above which an issue is spiking. Same formula as Sentry's escalating issues. */
-export function spikeLimit({ stats, firstAlertCount, now }: { stats: IssueStats; firstAlertCount: number; now: number }): number {
+export function spikeLimit({ stats, newRate, now }: { stats: IssueStats; newRate: number; now: number }): number {
   const past = Array.from({ length: BASELINE_HOURS }, (_, i) => stats.hourly[i + 1] ?? 0)
   const busiest = Math.max(...past)
   if (now - stats.firstSeenAt < BASELINE_HOURS * HOUR_MS) {
-    return Math.max(MIN_SPIKE_ERRORS, YOUNG_ISSUE_FACTOR * Math.max(busiest, firstAlertCount))
+    return Math.max(MIN_SPIKE_ERRORS, YOUNG_ISSUE_FACTOR * Math.max(busiest, newRate))
   }
   const average = past.reduce((sum, count) => sum + count, 0) / past.length
   if (average === 0) return MIN_SPIKE_ERRORS
@@ -89,7 +95,7 @@ export function classifyIssue({ stats, rule, history, regressed, now }: {
   if (isNew && !history.first_seen && !history.regression && rule.triggers.includes('first_seen')) return 'first_seen'
 
   if (rule.triggers.includes('spike') && now - (history.spike?.at ?? 0) >= SPIKE_COOLDOWN_MS) {
-    const limit = spikeLimit({ stats, firstAlertCount: history.first_seen?.count ?? 0, now })
+    const limit = spikeLimit({ stats, newRate: newIssueRate({ stats, firstSeen: history.first_seen }), now })
     if ((stats.hourly[0] ?? 0) >= limit) return 'spike'
   }
 

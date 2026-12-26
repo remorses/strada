@@ -61,10 +61,11 @@ describe('classifyIssue', () => {
     expect(classify({ stats, history: { spike: { at: now - DAY_MS, count: 900 } } })).toBe('spike')
   })
 
-  test('a new issue that explodes after its first alert is a spike', () => {
-    const history = { first_seen: { at: now - 20 * MINUTE_MS, count: 30 } }
-    expect(classify({ stats: issue({ ageMs: 25 * MINUTE_MS, lastHour: 80 }), history })).toBe(null)
-    expect(classify({ stats: issue({ ageMs: 25 * MINUTE_MS, lastHour: 400 }), history })).toBe('spike')
+  test('a new issue is a spike when it gets much faster, not when it goes on at the same rate', () => {
+    // 2 errors in the 2 minutes before the first alert: 60 per hour.
+    const history = { first_seen: { at: now - 50 * MINUTE_MS, count: 2 } }
+    expect(classify({ stats: issue({ ageMs: 52 * MINUTE_MS, lastHour: 52 }), history })).toBe(null)
+    expect(classify({ stats: issue({ ageMs: 52 * MINUTE_MS, lastHour: 700 }), history })).toBe('spike')
   })
 
   test('regressions follow the rule triggers', () => {
@@ -89,7 +90,7 @@ describe('classifyIssue', () => {
 })
 
 test('spikeLimit adapts to how noisy the issue is', () => {
-  const limit = (stats: IssueStats) => Math.round(spikeLimit({ stats, firstAlertCount: 0, now }))
+  const limit = (stats: IssueStats) => Math.round(spikeLimit({ stats, newRate: 0, now }))
   expect({
     steady: limit(issue({ ageMs: 30 * DAY_MS, lastHour: 0, past: [100] })),
     bursty: limit(issue({ ageMs: 30 * DAY_MS, lastHour: 0, past: [300, ...Array(23).fill(0)] })),
