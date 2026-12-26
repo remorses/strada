@@ -91,20 +91,20 @@ Do not pass `--latest`; `pnpm update` without it respects the existing version r
 **Always deploy preview first, then production.** Never go straight to production.
 
 ```bash
-# 1. Deploy preview (runs migration + build + deploy)
+# 1. Deploy preview (runs build + migration + deploy)
 pnpm --dir website deploy
 pnpm --dir otel-collector deploy
 
 # 2. Verify preview works (load the page, check /api/v0/health, test ingest)
 
-# 3. Deploy production (runs migration + build + deploy)
+# 3. Deploy production (runs build + migration + deploy)
 pnpm --dir website deploy:prod
 pnpm --dir otel-collector deploy:prod
 ```
 
 If the preview migration or deploy fails, **stop**. Do not continue to production.
 
-The website `deploy` and `deploy:prod` scripts run the D1 migration before building and deploying. If migration fails, the `&&` chain stops and the deploy never happens.
+The website `deploy` and `deploy:prod` scripts build first, then run the D1 migration, then deploy. The old worker runs on the new schema only for the few seconds of the deploy, and a failed build changes nothing. If migration fails, the `&&` chain stops and the deploy never happens.
 
 **Publish order.** CLI docs must be regenerated before the npm release, and the website must go out after it:
 
