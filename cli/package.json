@@ -67,7 +67,7 @@
     "errore": "^0.14.1",
     "goke": "^6.20.0",
     "react": "^19.3.1",
-    "spiceflow": "1.26.0-rsc.22",
+    "spiceflow": "1.26.0-rsc.24",
     "string-dedent": "^3.0.2",
     "termcast": "^1.8.0",
     "zod": "^4.6.7",

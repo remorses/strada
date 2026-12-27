@@ -14,10 +14,11 @@ minimumReleaseAgeExclude:
   - '@better-auth/telemetry@1.7.32'
   - better-auth@1.7.32
   - '@goke/mcp@0.3.0'
+  - spiceflow@1.26.0-rsc.24
 onlyBuiltDependencies:
   - esbuild
   - protobufjs
   - sharp
   - workerd
 overrides:
-  spiceflow: 1.26.0-rsc.22
+  spiceflow: 1.26.0-rsc.24
