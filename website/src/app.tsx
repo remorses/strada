@@ -722,11 +722,14 @@ export const app = new Spiceflow({ tracer })
         )
       }
 
-      const oauthQuery = request.parsedUrl.search.slice(1) || undefined
-      const clientId = request.parsedUrl.searchParams.get('client_id') || 'unknown client'
-      const scopes = request.parsedUrl.searchParams.get('scope') || 'openid'
-      const resource = request.parsedUrl.searchParams.get('resource') || mcpResourceUrl()
-      const redirectUri = request.parsedUrl.searchParams.get('redirect_uri') || ''
+      // Not request.parsedUrl: when an action re-renders this page it has an extra `__rsc` param,
+      // which breaks the Better Auth signature of the query on the next click.
+      const oauthParams = router.searchParams
+      const oauthQuery = oauthParams.toString() || undefined
+      const clientId = oauthParams.get('client_id') || 'unknown client'
+      const scopes = oauthParams.get('scope') || 'openid'
+      const resource = oauthParams.get('resource') || mcpResourceUrl()
+      const redirectUri = oauthParams.get('redirect_uri') || ''
 
       async function approveConsent() {
         'use server'
