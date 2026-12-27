@@ -5,8 +5,11 @@
   "compatibility_date": "2026-04-14",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
 
+  // Cloudflare bills logs per GB. The collector gets ~535k requests a day, about half of
+  // the log volume of the whole account. All lines of a sampled request are kept.
   "observability": {
     "enabled": true,
+    "head_sampling_rate": 0.1,
   },
   // Route pattern: each project gets {projectId}-ingest.strada.sh
   // The worker extracts project_id from the hostname and resolves config from D1.
